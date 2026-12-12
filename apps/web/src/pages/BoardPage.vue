@@ -1,5 +1,5 @@
 <template>
-  <template v-if="bg.enabled && wallpaperUrl && (wallpaperBlobUrl || wallpaperSamplingBlocked)">
+  <template v-if="bg.enabled && wallpaperUrl && wallpaperDisplayUrl">
     <div class="bg-image" :style="bgImageStyle" />
     <div class="bg-overlay" :style="bgOverlayStyle" />
     <!-- 共享 WebGL 需要一张真实 <img> 当纹理源；只参与采样，肉眼不可见 -->
@@ -9,7 +9,7 @@
       alt=""
       aria-hidden="true"
       class="bg-image bg-image--source"
-      :src="wallpaperDisplayUrl"
+      :src="wallpaperBlobUrl"
       @error="onBackdropImageError"
     />
   </template>
@@ -1396,9 +1396,12 @@ async function prepareWallpaperBlob(url: string): Promise<void> {
     backdropReady.value = false
     return
   }
+  // 上限 8 秒：壁纸地址卡住时不能把背景和采样一起拖死
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 5000)
   try {
     // 不传 credentials：默认 same-origin（同源带 Cookie，跨域本来就不带）
-    const res = await fetch(url)
+    const res = await fetch(url, { signal: controller.signal })
     if (!res.ok) throw new Error('HTTP ' + res.status)
     const blob = await res.blob()
     if (seq !== wallpaperSeq) return
@@ -1412,11 +1415,22 @@ async function prepareWallpaperBlob(url: string): Promise<void> {
     wallpaperSamplingBlocked.value = true
     backdropReady.value = false
     backdropBroken.value = true
+  } finally {
+    window.clearTimeout(timer)
   }
 }
 
-/** 页面背景实际使用的地址：优先 blob（与采样同源），否则退回原始 URL */
-const wallpaperDisplayUrl = computed(() => wallpaperBlobUrl.value || wallpaperUrl.value)
+/**
+ * 页面背景实际使用的地址。
+ *
+ * 正常情况下只用 blob（与采样同源）——不再让 CSS 先用原 URL 渲染一次，
+ * 否则随机壁纸会再次出现「背景 A、采样 B」。
+ * 只有「新壁纸取不到」且当前没有旧 blob 时，才退回原 URL 兜底显示（此时采样已放弃）。
+ */
+const wallpaperDisplayUrl = computed(() => {
+  if (wallpaperBlobUrl.value) return wallpaperBlobUrl.value
+  return wallpaperSamplingBlocked.value ? wallpaperUrl.value : ''
+})
 
 // 作息时间表 -> 桌面主进程：上课时段暂停静默更新（网页端为空操作）
 watch(
