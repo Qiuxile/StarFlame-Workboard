@@ -117,14 +117,16 @@ function handleDateSelect(value: unknown): void {
   z-index: 100;
   display: flex;
   justify-content: center;
+  /* 贴底对齐：容器高度为 0，靠这一行让卡片从底边向上排 */
+  align-items: flex-end;
   pointer-events: none;
 }
 
 .floating-toolbar {
-  position: absolute;
+  /* 用 flex 居中，不用 left:50% + translateX(-50%)：
+     Safari 下 transform 会创建新的包含块，配合 backdrop-filter 会把内容裁掉、按钮整体右移 */
+  position: relative;
   bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   /* 背景 / 描边 / 阴影由 styles/index.scss 按亮暗主题分别定义；
      低不透明度 + 高模糊实现通透的磨砂玻璃效果 */
@@ -136,19 +138,29 @@ function handleDateSelect(value: unknown): void {
   -webkit-touch-callout: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   padding: 0 4px;
   pointer-events: auto;
-  will-change: transform;
 }
 
 .floating-toolbar:hover {
-  transform: translateX(-50%) translateY(-4px);
+  transform: translateY(-4px);
 }
 
 .toolbar-buttons {
   display: flex;
   align-items: center;
+  justify-content: center;
+  /* 不收缩、不出现滚动条：溢出时宁可整体变窄也不要把按钮裁掉一条 */
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: visible;
+}
+
+/* Vuetify 的 v-btn-group 自带 overflow: hidden，会在窄屏把最后一个按钮切掉 */
+.toolbar-buttons :deep(.v-btn-group),
+.floating-toolbar :deep(.v-btn-group) {
+  overflow: visible;
 }
 
 /* 按钮宽度沿用 v-btn-group 默认（48px），只把高度撑到 40px，
