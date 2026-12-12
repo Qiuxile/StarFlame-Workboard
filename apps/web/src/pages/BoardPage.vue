@@ -1376,6 +1376,16 @@ const backdropReady = ref(false)
  */
 const wallpaperBlobUrl = ref('')
 const wallpaperSamplingBlocked = ref(false)
+/** 等待释放的旧 blob：用定时器而不是 rAF —— 后台标签页 rAF 会暂停，卸载后也会漏掉 */
+const pendingRevoke = new Set<string>()
+
+function scheduleRevoke(url: string): void {
+  pendingRevoke.add(url)
+  window.setTimeout(() => {
+    if (!pendingRevoke.delete(url)) return
+    URL.revokeObjectURL(url)
+  }, 0)
+}
 /** 请求序号：晚到的旧响应不能覆盖新壁纸 */
 let wallpaperSeq = 0
 
@@ -1396,7 +1406,7 @@ async function prepareWallpaperBlob(url: string): Promise<void> {
     wallpaperBlobUrl.value = URL.createObjectURL(blob)
     backdropReady.value = true
     backdropBroken.value = false
-    if (previous) requestAnimationFrame(() => URL.revokeObjectURL(previous))
+    if (previous) scheduleRevoke(previous)
   } catch {
     if (seq !== wallpaperSeq) return
     wallpaperSamplingBlocked.value = true
@@ -2717,8 +2727,10 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  // 释放最后一次的 blob，避免反复进出页面累积
+  // 释放当前与所有待释放的 blob，避免反复进出页面累积
   if (wallpaperBlobUrl.value) URL.revokeObjectURL(wallpaperBlobUrl.value)
+  for (const url of pendingRevoke) URL.revokeObjectURL(url)
+  pendingRevoke.clear()
   window.clearTimeout(revealFallbackTimer)
   if (refreshTimer) window.clearInterval(refreshTimer)
   if (autoDateTimer) window.clearInterval(autoDateTimer)
