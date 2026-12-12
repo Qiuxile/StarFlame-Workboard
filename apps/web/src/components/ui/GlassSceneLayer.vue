@@ -7,7 +7,7 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { drawStats, mapStats, mountScene, sceneActive, sceneFailed, sceneStatus } from '@/lib/glassScene'
+import { drawStats, mapStats, mountScene, sceneActive, sceneFailReason, sceneFailed, sceneStatus } from '@/lib/glassScene'
 import { liquidGlassRenderer } from '@/lib/liquidGlassSettings'
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -52,7 +52,10 @@ watch(liquidGlassRenderer, async (mode) => {
 })
 
 watch(sceneFailed, async (bad) => {
+  // 只有上下文丢失可恢复；壁纸 CORS / 纹理上传 / 着色器失败都是永久性的，
+  // 盲目清状态重建会出现「画布空着、卡片也没折射」的死状态
   if (!bad || retried || liquidGlassRenderer.value === 'svg') return
+  if (sceneFailReason.value !== 'context-lost') return
   retried = true
   sceneStatus.value = 'retry'
   sceneFailed.value = false
