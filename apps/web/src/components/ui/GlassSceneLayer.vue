@@ -83,6 +83,9 @@ const REASON: Record<string, string> = {
   program: '程序链接失败',
   lost: '上下文丢失',
   'forced-svg': '强制 SVG',
+  'wallpaper-cors': '壁纸不可采样',
+  'texture-tainted': '纹理上传失败',
+  'stalled': '渲染卡死',
   retry: '重建中',
 }
 

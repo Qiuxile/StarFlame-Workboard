@@ -570,6 +570,7 @@ function drawInner(): void {
     drawn += 1
   }
   gl.disable(gl.SCISSOR_TEST)
+  noteDrawn()
   canvasHasContent = drawn > 0
   if (debugOn) drawStats.value = { frames: drawStats.value.frames + 1, items: drawn, errors: drawStats.value.errors }
 }

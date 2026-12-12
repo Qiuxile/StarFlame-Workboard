@@ -1,5 +1,5 @@
 <template>
-  <template v-if="bg.enabled && wallpaperUrl">
+  <template v-if="bg.enabled && wallpaperUrl && (wallpaperBlobUrl || wallpaperSamplingBlocked)">
     <div class="bg-image" :style="bgImageStyle" />
     <div class="bg-overlay" :style="bgOverlayStyle" />
     <!-- 共享 WebGL 需要一张真实 <img> 当纹理源；只参与采样，肉眼不可见 -->
