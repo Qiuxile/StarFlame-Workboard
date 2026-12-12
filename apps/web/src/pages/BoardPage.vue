@@ -2727,6 +2727,9 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  // 让仍在飞行中的壁纸请求作废：它 resolve 后会比对 seq 直接退出，
+  // 否则会在组件卸载后创建出一个永远没人释放的 blob
+  wallpaperSeq += 1
   // 释放当前与所有待释放的 blob，避免反复进出页面累积
   if (wallpaperBlobUrl.value) URL.revokeObjectURL(wallpaperBlobUrl.value)
   for (const url of pendingRevoke) URL.revokeObjectURL(url)
