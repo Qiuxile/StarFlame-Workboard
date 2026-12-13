@@ -1,13 +1,13 @@
 <template>
   <!-- 共享折射画布：整块看板只有这一个 WebGL 上下文 -->
   <canvas ref="canvasRef" :key="gen" aria-hidden="true" class="glass-scene" />
-  <!-- ?glassdebug=1 时显示的现场状态：走的是共享 GPU 还是回退到 SVG、当前帧率 -->
+  <!-- ?debug=1 时显示的现场状态：走的是共享 GPU 还是回退到 SVG、当前帧率 -->
   <div v-if="debug" class="glass-debug">{{ label }}</div>
 </template>
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { drawStats, mapStats, mountScene, sceneActive, sceneFailed, sceneStatus } from '@/lib/glassScene'
+import { drawStats, mapStats, mountScene, sceneActive, sceneFailReason, sceneFailed, sceneStatus } from '@/lib/glassScene'
 import { liquidGlassRenderer } from '@/lib/liquidGlassSettings'
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -52,7 +52,10 @@ watch(liquidGlassRenderer, async (mode) => {
 })
 
 watch(sceneFailed, async (bad) => {
+  // 只有上下文丢失可恢复；壁纸 CORS / 纹理上传 / 着色器失败都是永久性的，
+  // 盲目清状态重建会出现「画布空着、卡片也没折射」的死状态
   if (!bad || retried || liquidGlassRenderer.value === 'svg') return
+  if (sceneFailReason.value !== 'context-lost') return
   retried = true
   sceneStatus.value = 'retry'
   sceneFailed.value = false
@@ -61,7 +64,7 @@ watch(sceneFailed, async (bad) => {
   mount()
 })
 
-const debug = typeof window !== 'undefined' && window.location.search.includes('glassdebug')
+const debug = typeof window !== 'undefined' && window.location.search.includes('debug')
 // 初始就填上主题类，白卡片那一秒也能看到状态（不然要等第一个 500ms 才更新）
 const initialClass = () => {
   const cls = document.documentElement.classList
@@ -80,6 +83,9 @@ const REASON: Record<string, string> = {
   program: '程序链接失败',
   lost: '上下文丢失',
   'forced-svg': '强制 SVG',
+  'wallpaper-cors': '壁纸不可采样',
+  'texture-tainted': '纹理上传失败',
+  'stalled': '渲染卡死',
   retry: '重建中',
 }
 

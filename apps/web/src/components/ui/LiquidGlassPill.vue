@@ -11,8 +11,8 @@
 -->
 <template>
   <span class="lg-pill">
-    <!-- 胶囊强制走逐卡 SVG：共享画布的方形玻璃面在胶囊右端会留月牙暗斑 -->
-    <LiquidGlass :radius="999" force-fallback />
+    <!-- 登记到共享画布：逐卡 SVG 滤镜一屏十几个会腰斩帧率，着色器按 SDF 裁圆角 -->
+    <LiquidGlass :radius="999" />
     <slot />
   </span>
 </template>
