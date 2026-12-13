@@ -12,6 +12,7 @@
       class="whiteboard-canvas"
       @pointercancel="onPointerUp"
       @pointerdown="onPointerDown"
+      @lostpointercapture="onLostCapture"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
     />
@@ -75,7 +76,7 @@ const ERASER = 0.035
 const wrapRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const tool = ref<'pen' | 'eraser'>('pen')
-const color = ref('auto')
+const color = ref(themeInk())
 const widthRatio = ref(THIN)
 const strokeCount = ref(0)
 const canUndo = ref(false)
@@ -85,8 +86,12 @@ const palette = [
   { value: '#111827', label: '黑色', preview: '#111827' },
   { value: '#dc2626', label: '红色', preview: '#dc2626' },
   { value: '#2563eb', label: '蓝色', preview: '#2563eb' },
-  { value: 'auto', label: '跟随主题', preview: 'currentColor' },
 ]
+
+function themeInk(): string {
+  const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('v-theme--dark')
+  return dark ? '#ffffff' : '#111827'
+}
 
 /** 非响应式：画布自己维护，避免每次写点都触发 Vue 更新 */
 let strokes: Stroke[] = []
@@ -103,10 +108,7 @@ type Action = { type: 'add'; stroke: Stroke } | { type: 'erase'; items: Array<{ 
 const widthPxPreview = computed(() => (widthRatio.value === THIN ? 4 : 7))
 
 function cssColor(): string {
-  if (color.value !== 'auto') return color.value
-  // 跟随主题：暗色用白、亮色用近黑（不依赖 --v-theme-on-surface，那个变量未必有定义）
-  const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('v-theme--dark')
-  return dark ? '#ffffff' : '#111827'
+  return color.value || themeInk()
 }
 
 function stretch(): number {
@@ -298,6 +300,13 @@ function onPointerMove(event: PointerEvent): void {
   drawSegment(drawing)
 }
 
+/** 中断当前绘制：切后台、失焦、指针取消时调用，避免状态卡死 */
+function cancelDrawing(): void {
+  drawing = null
+  erasing = false
+  erased = []
+}
+
 function onPointerUp(): void {
   if (drawing) {
     strokes.push(drawing)
@@ -316,6 +325,20 @@ function onPointerUp(): void {
     }
     erased = []
     erasing = false
+  }
+}
+
+function onLostCapture(): void {
+  cancelDrawing()
+}
+
+function handleVisibility(): void {
+  if (document.visibilityState === 'visible') {
+    cancelDrawing()
+    // 切回来时画布可能被清空/尺寸变化，重绘一次
+    resizeCanvas()
+  } else {
+    cancelDrawing()
   }
 }
 
@@ -377,6 +400,10 @@ async function exportImage(): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+watch(() => props.disabled, (disabled) => {
+  if (disabled) cancelDrawing()
+})
+
 watch(() => props.cardKey, async (key) => {
   strokes = await loadWhiteboard(key)
   actions = []
@@ -386,6 +413,8 @@ watch(() => props.cardKey, async (key) => {
 })
 
 onMounted(async () => {
+  document.addEventListener('visibilitychange', handleVisibility)
+  window.addEventListener('blur', cancelDrawing)
   resizeCanvas()
   strokes = await loadWhiteboard(props.cardKey)
   strokeCount.value = strokes.length
@@ -395,6 +424,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibility)
+  window.removeEventListener('blur', cancelDrawing)
   ro?.disconnect()
   ro = null
   window.clearTimeout(saveTimer)
