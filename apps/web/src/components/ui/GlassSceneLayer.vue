@@ -7,6 +7,7 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { debugFlag } from '@/lib/nav'
 import { drawStats, mapStats, mountScene, sceneActive, sceneFailReason, sceneFailed, sceneStatus } from '@/lib/glassScene'
 import { liquidGlassRenderer } from '@/lib/liquidGlassSettings'
 
@@ -64,7 +65,7 @@ watch(sceneFailed, async (bad) => {
   mount()
 })
 
-const debug = typeof window !== 'undefined' && window.location.search.includes('debug')
+const debug = debugFlag()
 // 初始就填上主题类，白卡片那一秒也能看到状态（不然要等第一个 500ms 才更新）
 const initialClass = () => {
   const cls = document.documentElement.classList

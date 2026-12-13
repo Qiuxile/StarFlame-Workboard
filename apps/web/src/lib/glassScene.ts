@@ -3,6 +3,7 @@
  * 每卡一个 canvas 会撞浏览器上下文上限（约 16 个），超限后静默退回 SVG 的 CPU 光栅化，
  * 那才是滚动只有个位数帧率的根因。
  */
+import { debugFlag } from './nav'
 import { ref } from 'vue'
 import { buildDisplacementCanvas } from './glassMap'
 import { glassBackdrop, glassBackdropBlur, glassBackdropTint, liquidGlassConfig } from './liquidGlassSettings'
@@ -224,7 +225,7 @@ let flatCanvas: HTMLCanvasElement | null = null
 let blurCanvas: HTMLCanvasElement | null = null
 
 /** 调试角标是否开启（?debug=1）：关着的时候不更新统计状态，避免每帧触发响应式通知。 */
-const debugOn = typeof window !== 'undefined' && window.location.search.includes('debug')
+const debugOn = typeof window !== 'undefined' && debugFlag()
 
 /** 当前背景纹理用的像素倍率（先 1 后升级到 dpr）。 */
 let currentRatio = 0
