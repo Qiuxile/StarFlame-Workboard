@@ -475,7 +475,7 @@
       </v-card>
     </v-expand-transition>
 
-    <LiquidGlassPill>
+    <LiquidGlassPill force-fallback>
       <v-btn
         class="act act-layout"
         :prepend-icon="layoutEditing ? 'mdi-check' : 'mdi-view-dashboard-edit-outline'"
