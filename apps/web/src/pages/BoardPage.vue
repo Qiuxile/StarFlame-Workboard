@@ -2883,10 +2883,12 @@ onBeforeUnmount(() => {
   visibility: hidden;
 }
 
+/* 右下角备案角标：与左下角版本号（VersionBadge.vue 的 .version-badge）同一水平线。
+   两边都是 6px 底边 + 2px 8px 内边距，窄屏一起落到 2px 底边，改动时请同步对照。 */
 .icp-beian {
   position: fixed;
   right: 10px;
-  bottom: 6px;
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px));
   z-index: 4;
   padding: 2px 8px;
   border-radius: 8px;
@@ -2906,7 +2908,7 @@ onBeforeUnmount(() => {
 @media(max-width:600px) {
   .icp-beian {
     right: 6px;
-    bottom: 2px;
+    bottom: calc(2px + env(safe-area-inset-bottom, 0px));
     font-size: var(--fs-2xs);
   }
 }

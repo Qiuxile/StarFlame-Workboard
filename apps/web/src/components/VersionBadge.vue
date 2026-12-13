@@ -249,12 +249,14 @@ async function doRollback(version: string): Promise<void> {
 </script>
 
 <style scoped>
+/* 左下角版本号：与右下角备案角标（BoardPage.vue 的 .icp-beian）保持同一水平线。
+   两边都固定在 6px 底边、左右各留 10px 内边距，改动时请同步对照，避免又错位。 */
 .version-badge {
   position: fixed;
-  left: 16px;
-  bottom: 12px;
+  left: 10px;
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px));
   z-index: 60;
-  padding: 2px 9px;
+  padding: 2px 8px;
   border: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--bg-card, #fff) 66%, transparent);
@@ -404,12 +406,13 @@ async function doRollback(version: string): Promise<void> {
 
 /* 移动端：徽标固定在左下角（贴边、避让安全区）。
    底部居中浮动工具条从屏幕中间算起，左下角这一段是空的，因此不会互相遮挡 */
+/* 窄屏与备案角标一起贴到 2px 底边（同样含安全区），字号与内边距保持一致 */
 @media (max-width: 600px) {
   .version-badge {
-    left: 10px;
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    left: 6px;
+    bottom: calc(2px + env(safe-area-inset-bottom, 0px));
     font-size: var(--fs-2xs);
-    padding: 1px 6px;
+    padding: 2px 8px;
     opacity: 0.55;
   }
 }
