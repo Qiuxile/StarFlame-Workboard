@@ -19,10 +19,10 @@
 
     <div v-if="!disabled" class="whiteboard-tools" @pointerdown.stop @pointerup.stop>
       <button class="wb-btn" :class="{ 'is-on': tool === 'pen' }" title="画笔" type="button" @click="tool = 'pen'">
-        <v-icon size="16">mdi-pencil</v-icon>
+        <v-icon icon="mdi-pencil" size="16" />
       </button>
-      <button class="wb-btn" :class="{ 'is-on': tool === 'eraser' }" title="橡皮（整笔擦除）" type="button" @click="tool = 'eraser'">
-        <v-icon size="16">mdi-eraser</v-icon>
+      <button class="wb-btn" :class="{ 'is-on': tool === 'eraser' }" title="橡皮（整笔擦除，图标：退格）" type="button" @click="tool = 'eraser'">
+        <v-icon icon="mdi-backspace" size="16" />
       </button>
       <span class="wb-sep" />
       <button
@@ -41,13 +41,13 @@
       </button>
       <span class="wb-sep" />
       <button class="wb-btn" :disabled="!canUndo" title="撤销" type="button" @click="undo">
-        <v-icon size="16">mdi-undo</v-icon>
+        <v-icon icon="mdi-restore" size="16" />
       </button>
       <button class="wb-btn" :disabled="strokeCount === 0" title="清空" type="button" @click="clearAll">
-        <v-icon size="16">mdi-delete-outline</v-icon>
+        <v-icon icon="mdi-delete-outline" size="16" />
       </button>
       <button class="wb-btn" :disabled="strokeCount === 0" title="导出图片" type="button" @click="exportImage">
-        <v-icon size="16">mdi-download</v-icon>
+        <v-icon icon="mdi-download" size="16" />
       </button>
     </div>
   </div>
@@ -435,12 +435,16 @@ onBeforeUnmount(() => {
 
 .whiteboard-tools {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 4px;
+  right: 4px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 5px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px;
+  /* 卡片窄时换行，而不是被 overflow 裁掉两端 */
+  max-width: calc(100% - 8px);
+  padding: 2px 3px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.06);
   backdrop-filter: blur(8px);
@@ -464,8 +468,10 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
   border-radius: 6px;
   color: inherit;
   opacity: 0.7;
@@ -482,8 +488,9 @@ onBeforeUnmount(() => {
 }
 
 .wb-dot {
-  width: 14px;
-  height: 14px;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   border: 1px solid rgba(127, 127, 127, 0.4);
 }
@@ -494,8 +501,9 @@ onBeforeUnmount(() => {
 }
 
 .wb-sep {
+  flex: 0 0 1px;
   width: 1px;
-  height: 14px;
+  height: 12px;
   background: rgba(127, 127, 127, 0.3);
 }
 

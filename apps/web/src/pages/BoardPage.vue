@@ -2075,7 +2075,7 @@ const EXTRA_LIBRARY: Array<{ kind: ExtraKind; label: string; icon: string }> = [
   { kind: 'countdown', label: '放学倒计时', icon: 'mdi-school' },
   { kind: 'weather-daily', label: '多日天气', icon: 'mdi-weather-partly-cloudy' },
   { kind: 'weather-realtime', label: '实时天气', icon: 'mdi-weather-sunny' },
-  { kind: 'whiteboard', label: '手写板', icon: 'mdi-draw' },
+  { kind: 'whiteboard', label: '手写板', icon: 'mdi-pencil-outline' },
 ]
 
 const libraryEntries = computed<LibraryEntry[]>(() => {
