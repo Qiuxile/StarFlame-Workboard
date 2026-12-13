@@ -100,11 +100,7 @@ export const sceneActive = ref(false)
 /** 共享渲染器是否已失效（WebGL 上下文丢失且没能恢复）。 */
 export const sceneFailed = ref(false)
 
-/**
- * 失败原因：只有 context-lost 可恢复，其余都是永久失败。
- * 之前只有一个布尔值，重试逻辑会无条件清除它，导致壁纸 CORS 失败后
- * 重建一次又失败、却没人再置位 —— 卡片停在「只剩霜层、既没折射也不回退」。
- */
+/** 失败原因：只有 context-lost 可恢复，其余永久失败（原先布尔值会被重试无条件清除） */
 export type SceneFailReason =
   | 'none'
   | 'context-lost'
@@ -227,8 +223,8 @@ function ensureTextureImage(url: string): HTMLImageElement | null {
 let flatCanvas: HTMLCanvasElement | null = null
 let blurCanvas: HTMLCanvasElement | null = null
 
-/** 调试角标是否开启（?glassdebug=1）：关着的时候不更新统计状态，避免每帧触发响应式通知。 */
-const debugOn = typeof window !== 'undefined' && window.location.search.includes('glassdebug')
+/** 调试角标是否开启（?debug=1）：关着的时候不更新统计状态，避免每帧触发响应式通知。 */
+const debugOn = typeof window !== 'undefined' && window.location.search.includes('debug')
 
 /** 当前背景纹理用的像素倍率（先 1 后升级到 dpr）。 */
 let currentRatio = 0
@@ -341,7 +337,7 @@ function draw(): void {
   } catch (error) {
     drawStats.value = { ...drawStats.value, errors: drawStats.value.errors + 1 }
     const message = error instanceof Error ? error.name + ': ' + error.message : String(error)
-    // 把异常原文塞进状态里，方便在 ?glassdebug=1 角标上直接看到
+    // 把异常原文塞进状态里，方便在 ?debug=1 角标上直接看到
     sceneStatus.value = 'err ' + message.slice(0, 48)
     console.warn('[glass-scene] 绘制异常', error)
   }
@@ -390,10 +386,7 @@ function ensureBlurBackdrop(radiusCss: number): void {
   gl.activeTexture(gl.TEXTURE0)
 }
 
-/**
- * 「卡死」看门狗：只在页面可见、且图片已解码却建不出纹理时计时。
- * 用时间不用帧数 —— 后台切走时 RAF 会暂停，按帧数会拖很久才触发。
- */
+/** 看门狗：页面可见 + 图片已解码仍建不出纹理时计时（用时间，后台 RAF 暂停也不误判） */
 let stallSince = 0
 const STALL_MS = 3000
 
@@ -624,14 +617,6 @@ function buildProgram(): boolean {
 
 /** 把共享 canvas 挂到宿主元素上（由 GlassSceneLayer 调用）。 */
 export function mountScene(el: HTMLCanvasElement): () => void {
-  // ?glasssvg=1 强制走逐卡 SVG 回退，用于本地和内联对比两套渲染
-  if (typeof window !== 'undefined' && window.location.search.includes('glasssvg')) {
-    // 用户主动选择 / URL 强制：不是故障，不进入重试
-    sceneStatus.value = 'forced-svg'
-    sceneFailReason.value = 'none'
-    sceneFailed.value = true
-    return () => {}
-  }
   // 全新一次挂载：允许重新尝试
   sceneFailReason.value = 'none'
   sceneFailed.value = false

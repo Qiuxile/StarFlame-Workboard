@@ -1,7 +1,7 @@
 <template>
   <!-- 共享折射画布：整块看板只有这一个 WebGL 上下文 -->
   <canvas ref="canvasRef" :key="gen" aria-hidden="true" class="glass-scene" />
-  <!-- ?glassdebug=1 时显示的现场状态：走的是共享 GPU 还是回退到 SVG、当前帧率 -->
+  <!-- ?debug=1 时显示的现场状态：走的是共享 GPU 还是回退到 SVG、当前帧率 -->
   <div v-if="debug" class="glass-debug">{{ label }}</div>
 </template>
 
@@ -64,7 +64,7 @@ watch(sceneFailed, async (bad) => {
   mount()
 })
 
-const debug = typeof window !== 'undefined' && window.location.search.includes('glassdebug')
+const debug = typeof window !== 'undefined' && window.location.search.includes('debug')
 // 初始就填上主题类，白卡片那一秒也能看到状态（不然要等第一个 500ms 才更新）
 const initialClass = () => {
   const cls = document.documentElement.classList

@@ -11,8 +11,7 @@
 -->
 <template>
   <span class="lg-pill">
-    <!-- 实验：胶囊改走共享画布（原先 force-fallback 会为每个胶囊建一套 SVG 位移滤镜，
-         一屏十几个就是帧率腰斩的主因）。着色器按 SDF 裁圆角，胶囊形状应当正确。 -->
+    <!-- 登记到共享画布：逐卡 SVG 滤镜一屏十几个会腰斩帧率，着色器按 SDF 裁圆角 -->
     <LiquidGlass :radius="999" />
     <slot />
   </span>
