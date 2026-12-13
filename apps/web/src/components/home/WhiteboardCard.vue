@@ -81,9 +81,11 @@ const strokeCount = ref(0)
 const canUndo = ref(false)
 
 const palette = [
-  { value: 'auto', label: '墨色', preview: 'currentColor' },
+  { value: '#ffffff', label: '白色', preview: '#ffffff' },
+  { value: '#111827', label: '黑色', preview: '#111827' },
   { value: '#dc2626', label: '红色', preview: '#dc2626' },
   { value: '#2563eb', label: '蓝色', preview: '#2563eb' },
+  { value: 'auto', label: '跟随主题', preview: 'currentColor' },
 ]
 
 /** 非响应式：画布自己维护，避免每次写点都触发 Vue 更新 */
@@ -102,8 +104,9 @@ const widthPxPreview = computed(() => (widthRatio.value === THIN ? 4 : 7))
 
 function cssColor(): string {
   if (color.value !== 'auto') return color.value
-  const value = getComputedStyle(wrapRef.value ?? document.documentElement).getPropertyValue('--v-theme-on-surface').trim()
-  return value || '#1f2937'
+  // 跟随主题：暗色用白、亮色用近黑（不依赖 --v-theme-on-surface，那个变量未必有定义）
+  const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('v-theme--dark')
+  return dark ? '#ffffff' : '#111827'
 }
 
 function stretch(): number {
@@ -498,6 +501,11 @@ onBeforeUnmount(() => {
 .wb-dot.is-on {
   outline: 2px solid currentColor;
   outline-offset: 1px;
+}
+
+/* 白色/浅色圆点在亮底上要描边 */
+.wb-dot {
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
 }
 
 .wb-sep {
