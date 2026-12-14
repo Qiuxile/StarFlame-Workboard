@@ -69,6 +69,7 @@
         <template v-else>
           <v-list v-for="section in visibleGroups" :key="section.label" class="settings-nav" nav density="compact">
             <v-list-subheader>{{ section.label }}</v-list-subheader>
+            <p v-if="section.note" class="settings-nav-note">{{ section.note }}</p>
             <v-list-item
               v-for="tab in section.items"
               :key="tab.value"
@@ -246,6 +247,15 @@
 
         <!-- 桌面端常驻悬浮球 -->
         <template v-else-if="activeTab === 'floating' && isDesktop">
+          <v-alert
+            type="warning"
+            variant="tonal"
+            density="comfortable"
+            class="mb-4"
+            icon="mdi-flask-outline"
+            title="实验室功能"
+            text="悬浮球尚未完全开发完毕，可能不稳定，请谨慎按需开启使用。"
+          />
           <desktop-floating-card />
         </template>
 
@@ -420,14 +430,13 @@ const studentCount = ref(0)
 const snack = reactive({ show: false, text: '', color: 'success' })
 
 const tabGroups = [
-  { label: '常用', items: [
+  { label: '常用', note: '', items: [
     { title: '设置首页', icon: 'mdi-home', value: 'index', hint: '保存、教程与设备绑定' },
     { title: '主题', icon: 'mdi-image', value: 'theme', hint: '卡片主题、磨砂玻璃与壁纸' },
     { title: '显示', icon: 'mdi-eye', value: 'display', hint: '深浅模式与看板显示项目' },
     { title: '编辑', icon: 'mdi-pencil', value: 'edit', hint: '作业保存与编辑行为' },
-    { title: '悬浮球', icon: 'mdi-dots-horizontal-circle-outline', value: 'floating', hint: '桌面端常驻浮球：总开关、菜单项与计时器停靠位置' },
   ] },
-  { label: '班级与看板', items: [
+  { label: '班级与看板', note: '', items: [
     { title: '科目', icon: 'mdi-book-edit', value: 'subject', hint: '科目管理与作业模板' },
     { title: '花名册', icon: 'mdi-account-group', value: 'student', hint: '学生和教师名单' },
     { title: '作息时间', icon: 'mdi-school', value: 'schedule', hint: '每周上放学时间、课程节次与时间偏移' },
@@ -436,7 +445,7 @@ const tabGroups = [
     { title: '一言', icon: 'mdi-comment-quote', value: 'hitokoto', hint: '一言来源与刷新频率' },
     { title: '天气', icon: 'mdi-weather-partly-cloudy', value: 'weather', hint: '看板天气的自动定位与地区选择' },
   ] },
-  { label: '数据与设备', items: [
+  { label: '数据与设备', note: '', items: [
     { title: '服务器', icon: 'mdi-server', value: 'server', hint: '数据来源与本地数据' },
     { title: '时间同步', icon: 'mdi-timer-sync-outline', value: 'timeSync', hint: '校时来源与同步频率' },
     { title: '预配链接', icon: 'mdi-share', value: 'share', hint: '生成可复用的配置链接' },
@@ -445,6 +454,9 @@ const tabGroups = [
     { title: '更新', icon: 'mdi-update', value: 'update', hint: '版本信息、检查更新与更新日志' },
     { title: '帮助与反馈', icon: 'mdi-lifebuoy', value: 'help', hint: '常见问题、用法答疑与问题反馈' },
     { title: '关于', icon: 'mdi-information', value: 'about', hint: '版本、授权与服务状态' },
+  ] },
+  { label: '实验室', note: '以下功能尚未完全开发完毕，可能不稳定，请谨慎按需开启使用。', items: [
+    { title: '悬浮球', icon: 'mdi-dots-horizontal-circle-outline', value: 'floating', hint: '桌面端常驻浮球：总开关、菜单项与计时器停靠位置' },
   ] },
 ]
 const tabs = tabGroups.flatMap((section) => section.items)
@@ -856,6 +868,13 @@ onMounted(async () => {
 .settings-nav :deep(.v-list-subheader) { color: var(--text-2); font-weight: 700; font-size: var(--fs-xs); }
 .settings-nav :deep(.v-list-item) { min-height: 44px; border-radius: var(--r-xs); }
 .settings-nav :deep(.v-list-item__prepend > .v-icon) { margin-inline-end: 14px; }
+.settings-nav-note {
+  margin: -6px 14px 8px;
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+  line-height: 1.55;
+  opacity: .85;
+}
 .settings-no-results { padding: 12px 18px; color: var(--text-2); font-size: var(--fs-md); line-height: 1.55; }
 /* 搜索结果行：标题 + 键名/所属分类两行，键名用等宽字体，方便照着抄 */
 .settings-result :deep(.v-list-item-subtitle) { opacity: 1; }
