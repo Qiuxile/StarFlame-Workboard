@@ -54,7 +54,7 @@ const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" />
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;
   font-family:system-ui,"Microsoft YaHei",sans-serif}
 #orb{position:absolute;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#3a2a20,#140e0b 72%);
-  border:1px solid rgba(255,165,58,.45);box-shadow:0 10px 28px rgba(0,0,0,.45),0 0 0 4px rgba(26,19,16,.28);
+  border:1px solid rgba(255,165,58,.45);
   display:grid;place-items:center;cursor:pointer;touch-action:none;transition:transform .14s ease}
 #orb:active{transform:scale(.94)}
 #orb svg{width:38px;height:38px;pointer-events:none;filter:drop-shadow(0 2px 6px rgba(244,81,30,.35))}
