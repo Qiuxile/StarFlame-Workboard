@@ -377,7 +377,12 @@ function releaseFocusable(target: BrowserWindow): void {
     if (target.isDestroyed()) return
     try {
       target.setFocusable(false)
-      logFloating('首帧落屏后已收回可聚焦')
+      // 改窗口 style 后个别驱动会丢首帧，再轻推一次尺寸触发重绘并重新置顶
+      const b = target.getBounds()
+      target.setBounds({ x: b.x, y: b.y, width: b.width + 1, height: b.height }, false)
+      target.setBounds(b, false)
+      target.moveTop()
+      logFloating(`首帧落屏后已收回可聚焦 visible=${target.isVisible()}`)
     } catch (error) {
       logFloating(`setFocusable(false) 失败：${String(error)}`)
     }
