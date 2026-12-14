@@ -24,13 +24,17 @@ interface StoredFloating {
   items: string[]
   x?: number
   y?: number
+  /** 悬浮球大小百分比（80–150），缺省 90 */
+  scale?: number
 }
 
 type Corner = 'lt' | 'rt' | 'lb' | 'rb'
 
-const COLLAPSED = 64
+const ORB_BASE = 56
+const SCALE_MIN = 80
+const SCALE_MAX = 150
+const SCALE_DEFAULT = 90
 const EXPANDED = 380
-const HALF = 32
 const EDGE = 8
 const SNAP = 56
 const CONFIG_FILE = 'floating.json'
@@ -46,6 +50,27 @@ let anchor: { x: number; y: number } | null = null
 let recreateTried = false
 /** Windows 首帧用可聚焦窗口 show() 落屏，500ms 后再收回可聚焦（每次建窗一次） */
 let focusableReleased = false
+/** 悬浮球大小百分比（80–150）。默认 90%，比最初的 56px 略小 */
+let orbScale = SCALE_DEFAULT
+
+function sanitizeScale(value: unknown): number {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return SCALE_DEFAULT
+  return Math.min(SCALE_MAX, Math.max(SCALE_MIN, n))
+}
+
+function orbSize(): number {
+  return Math.round((ORB_BASE * orbScale) / 100)
+}
+
+/** 收起态窗口尺寸：球径 + 两侧各 4px 镂空，避免透明窗口裁掉球体描边 */
+function collapsedSize(): number {
+  return orbSize() + EDGE
+}
+
+function halfCollapsed(): number {
+  return collapsedSize() / 2
+}
 
 const iconSvg = `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="sfg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFA53A"/><stop offset="1" stop-color="#F4511E"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#1A1310"/><path fill="url(#sfg)" d="M18 14c.8 5.8 2.8 7.8 8.6 8.6-5.8.8-7.8 2.8-8.6 8.6-.8-5.8-2.8-7.8-8.6-8.6 5.8-.8 7.8-2.8 8.6-8.6z"/><rect x="29" y="20" width="25" height="6" rx="3" fill="url(#sfg)"/><rect x="17" y="34" width="37" height="6" rx="3" fill="#F7E9DC" opacity=".58"/><rect x="17" y="44" width="21" height="6" rx="3" fill="#F7E9DC" opacity=".3"/></svg>`
 
@@ -53,7 +78,7 @@ const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" />
 <style>
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;
   font-family:system-ui,"Microsoft YaHei",sans-serif}
-#orb{position:absolute;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#3a2a20,#140e0b 72%);
+#orb{position:absolute;width:56px;height:56px;box-sizing:border-box;border-radius:50%;background:radial-gradient(circle at 32% 28%,#3a2a20,#140e0b 72%);
   border:1px solid rgba(255,165,58,.45);
   display:grid;place-items:center;cursor:pointer;touch-action:none;transition:transform .14s ease}
 #orb:active{transform:scale(.94)}
@@ -76,7 +101,7 @@ body.open .arc-btn{opacity:1;transform:scale(1);pointer-events:auto}
 <div id="subjects"></div>
 <div id="empty">还没有科目</div>
 <script>
-const ORB=56,GAP=8,SIZE=380,R=290
+let ORB=56,GAP=8,SIZE=380,R=290,scale=90
 const LEGEND={board:['▦','作业看板'],homework:['✎','布置作业'],random:['⟳','随机点名'],timer:['⏱','计时器'],stopwatch:['⏲','秒表']}
 const ARC={lt:0,rt:90,rb:180,lb:270}
 const api=window.sfFloating
@@ -90,6 +115,15 @@ let dragging=false,moved=false,startX=0,startY=0
 // 之前固定拿 SIZE(380) 计算，收起时小球被排到 316px 处，整颗都在小窗可视区之外（看起来就是「没有悬浮球」）。
 function orbGap(size){
   return size>=ORB+GAP*2?GAP:Math.max(0,Math.round((size-ORB)/2))
+}
+// 悬浮球大小可在设置里调 80%–150%：主进程会随之收缩/放大窗口，这里同步球的直径与图标
+function applyScale(pct){
+  const n=Math.round(Number(pct))
+  scale=Number.isFinite(n)?Math.max(80,Math.min(150,n)):90
+  ORB=Math.round(56*scale/100)
+  orb.style.width=ORB+'px';orb.style.height=ORB+'px'
+  const icon=orb.firstElementChild
+  if(icon){const s=Math.round(38*scale/100);icon.style.width=s+'px';icon.style.height=s+'px'}
 }
 function place(){
   const w=window.innerWidth||SIZE,h=window.innerHeight||SIZE
@@ -190,6 +224,7 @@ function applyConfig(cfg){
   corner=cfg.corner||'lt'
   items=Array.isArray(cfg.items)?cfg.items:[]
   subjects=Array.isArray(cfg.subjects)?cfg.subjects:[]
+  applyScale(cfg.scale)
   if(cfg.expanded){expanded=true;document.body.classList.add('open')}
   else{closeAll()}
   place()
@@ -257,7 +292,7 @@ function computeCorner(x: number, y: number): Corner {
 function clampCenter(center: { x: number; y: number }): { x: number; y: number } {
   const display = screen.getDisplayNearestPoint(center)
   const wa = display.workArea
-  const margin = HALF + EDGE
+  const margin = halfCollapsed() + EDGE
   return {
     x: Math.round(Math.min(Math.max(center.x, wa.x + margin), wa.x + wa.width - margin)),
     y: Math.round(Math.min(Math.max(center.y, wa.y + margin), wa.y + wa.height - margin)),
@@ -271,7 +306,7 @@ function clampCenter(center: { x: number; y: number }): { x: number; y: number }
 function defaultAnchor(): { x: number; y: number } {
   const wa = primaryArea()
   return clampCenter({
-    x: wa.x + wa.width - (HALF + EDGE),
+    x: wa.x + wa.width - (halfCollapsed() + EDGE),
     y: Math.round(wa.y + wa.height * 0.75),
   })
 }
@@ -287,11 +322,14 @@ function boundsFor(expandedNow: boolean): Electron.Rectangle {
   const { x, y } = currentCenter()
   const corner = computeCorner(x, y)
   if (!expandedNow) {
-    return { x: Math.round(x - HALF), y: Math.round(y - HALF), width: COLLAPSED, height: COLLAPSED }
+    const size = collapsedSize()
+    const half = halfCollapsed()
+    return { x: Math.round(x - half), y: Math.round(y - half), width: size, height: size }
   }
   // 展开时让小球仍停在外侧角：窗口以小球圆心为锚向屏幕内侧生长
-  const x0 = corner.startsWith('l') ? x - HALF : x + HALF - EXPANDED
-  const y0 = corner.endsWith('t') ? y - HALF : y + HALF - EXPANDED
+  const half = halfCollapsed()
+  const x0 = corner.startsWith('l') ? x - half : x + half - EXPANDED
+  const y0 = corner.endsWith('t') ? y - half : y + half - EXPANDED
   return { x: Math.round(x0), y: Math.round(y0), width: EXPANDED, height: EXPANDED }
 }
 
@@ -302,6 +340,7 @@ function pushConfig(): void {
     items: stored.items,
     subjects,
     expanded,
+    scale: orbScale,
   })
 }
 
@@ -396,8 +435,8 @@ function createWindow(): void {
   win = new BrowserWindow({
     x: bounds.x,
     y: bounds.y,
-    width: COLLAPSED,
-    height: COLLAPSED,
+    width: collapsedSize(),
+    height: collapsedSize(),
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -475,7 +514,7 @@ function snapCenter(): { x: number; y: number } {
   const display = screen.getDisplayNearestPoint(center)
   const wa = display.workArea
   let { x, y } = center
-  const margin = HALF + EDGE
+  const margin = halfCollapsed() + EDGE
   if (Math.abs(x - wa.x) < SNAP) x = wa.x + margin
   if (Math.abs(wa.x + wa.width - x) < SNAP) x = wa.x + wa.width - margin
   if (Math.abs(y - wa.y) < SNAP) y = wa.y + margin
@@ -498,6 +537,7 @@ function registerIpc(): void {
     items: stored.items,
     subjects,
     expanded,
+    scale: orbScale,
   }))
   ipcMain.handle('floating:set-expanded', (_e, want: boolean) => applyExpanded(Boolean(want)))
   ipcMain.on('floating:drag-begin', (_e, point: { x: number; y: number }) => {
@@ -515,7 +555,9 @@ function registerIpc(): void {
     anchor = clampCenter(centerOf(win.getBounds()))
     const center = snapCenter()
     anchor = center
-    win.setBounds({ x: center.x - HALF, y: center.y - HALF, width: COLLAPSED, height: COLLAPSED }, false)
+    const size = collapsedSize()
+    const half = halfCollapsed()
+    win.setBounds({ x: Math.round(center.x - half), y: Math.round(center.y - half), width: size, height: size }, false)
     persist()
     return { corner: computeCorner(center.x, center.y) }
   })
@@ -526,7 +568,7 @@ function registerIpc(): void {
     return true
   })
 
-  ipcMain.handle('sf:floating:configure', (_e, config: { enabled?: boolean; items?: unknown }) => {
+  ipcMain.handle('sf:floating:configure', (_e, config: { enabled?: boolean; items?: unknown; scale?: unknown }) => {
     applyConfig(config)
     return true
   })
@@ -546,22 +588,33 @@ function registerIpc(): void {
   })
 }
 
-function applyConfig(config: { enabled?: boolean; items?: unknown }): void {
+function applyConfig(config: { enabled?: boolean; items?: unknown; scale?: unknown }): void {
+  const nextScale = sanitizeScale(config.scale ?? orbScale)
   logFloating(
     `configure 收到 enabled=${String(config.enabled)} items=${
       Array.isArray(config.items) ? config.items.length : 'n/a'
-    }（落盘前 ${stored.enabled ? '开' : '关'}）`,
+    } scale=${nextScale}（落盘前 ${stored.enabled ? '开' : '关'} scale=${orbScale}）`,
   )
+  const scaleChanged = nextScale !== orbScale
+  orbScale = nextScale
   stored = {
     ...stored,
     enabled: typeof config.enabled === 'boolean' ? config.enabled : stored.enabled,
     items: sanitizeItems(config.items ?? stored.items),
+    scale: nextScale,
   }
   writeJson(CONFIG_FILE, stored)
   if (stored.enabled) {
     createWindow()
     revealFloating(0)
     pushConfig()
+    // 收起态下改大小：窗口跟着球径重排（圆心不变），页面收到新 scale 后同步球体
+    if (scaleChanged && win && !win.isDestroyed() && !expanded) {
+      // 收起态下改大小：窗口跟着球径重排（圆心不变），页面收到新 scale 后同步球体
+      win.setBounds(boundsFor(false), false)
+      pushConfig()
+      logFloating(`scale=${orbScale} 窗口已重排 bounds=${JSON.stringify(win.getBounds())}`)
+    }
   } else {
     logFloating('configure 解析为关闭 → 不建窗')
     destroyWindow()
@@ -571,7 +624,10 @@ function applyConfig(config: { enabled?: boolean; items?: unknown }): void {
 export function initFloating(): void {
   stored = readJson<StoredFloating>(CONFIG_FILE, { enabled: false, items: [...FLOATING_ITEMS] })
   stored.items = sanitizeItems(stored.items)
-  logFloating(`initFloating 启动读取 enabled=${stored.enabled ? '开' : '关'} items=${stored.items.length}`)
+  orbScale = sanitizeScale(stored.scale)
+  logFloating(
+    `initFloating 启动读取 enabled=${stored.enabled ? '开' : '关'} items=${stored.items.length} scale=${orbScale}`,
+  )
   registerIpc()
   const reposition = (): void => {
     if (!win || win.isDestroyed()) return
