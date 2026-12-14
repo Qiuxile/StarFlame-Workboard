@@ -83,12 +83,13 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
   display:grid;place-items:center;cursor:pointer;touch-action:none;transition:transform .14s ease}
 #orb:active{transform:scale(.94)}
 #orb svg{width:38px;height:38px;pointer-events:none;filter:drop-shadow(0 2px 6px rgba(244,81,30,.35))}
-.arc-btn{position:absolute;width:78px;min-height:66px;padding:8px 4px;border-radius:18px;border:1px solid rgba(255,165,58,.34);
+.arc-btn{position:absolute;width:64px;min-height:56px;padding:6px 3px;border-radius:15px;border:1px solid rgba(255,165,58,.34);
   background:rgba(26,19,16,.95);color:#F7E9DC;font-size:12px;display:flex;flex-direction:column;align-items:center;
-  justify-content:center;gap:4px;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;transform:scale(.72);
+  justify-content:center;gap:2px;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;transform:scale(.72);
   transition:opacity .16s ease,transform .16s ease;pointer-events:none}
 body.open .arc-btn{opacity:1;transform:scale(1);pointer-events:auto}
-.glyph{font-size:17px;line-height:1;color:#FFB264}
+body.closing .arc-btn{opacity:0;transform:scale(.9)}
+.glyph{font-size:15px;line-height:1;color:#FFB264}
 #subjects{position:absolute;width:238px;padding:10px;border-radius:20px;background:rgba(20,15,12,.97);
   border:1px solid rgba(255,165,58,.3);display:none;grid-template-columns:1fr 1fr;gap:8px;max-height:252px;
   overflow:auto;box-shadow:0 14px 40px rgba(0,0,0,.5)}
@@ -101,7 +102,7 @@ body.open .arc-btn{opacity:1;transform:scale(1);pointer-events:auto}
 <div id="subjects"></div>
 <div id="empty">还没有科目</div>
 <script>
-let ORB=56,GAP=8,SIZE=380,R=290,scale=90
+let ORB=56,GAP=8,SIZE=380,scale=90
 const LEGEND={board:['▦','作业看板'],homework:['✎','布置作业'],random:['⟳','随机点名'],timer:['⏱','计时器'],stopwatch:['⏲','秒表']}
 const ARC={lt:0,rt:90,rb:180,lb:270}
 const api=window.sfFloating
@@ -110,6 +111,17 @@ const subjectsEl=document.getElementById('subjects')
 const emptyEl=document.getElementById('empty')
 let corner='lt',items=[],subjects=[],expanded=false,subjectsOpen=false
 let dragging=false,moved=false,startX=0,startY=0
+let toggling=false,pendingMove=null,moveRaf=0
+function queueMove(x,y){
+  pendingMove={x,y}
+  if(moveRaf) return
+  moveRaf=requestAnimationFrame(()=>{
+    moveRaf=0
+    const p=pendingMove
+    pendingMove=null
+    if(p) api.dragTo(p.x,p.y)
+  })
+}
 
 // 收起态窗口只有 64×64，展开态是 380×380：小球位置必须按窗口实际尺寸算。
 // 之前固定拿 SIZE(380) 计算，收起时小球被排到 316px 处，整颗都在小窗可视区之外（看起来就是「没有悬浮球」）。
@@ -144,25 +156,40 @@ function clearArc(){
   document.querySelectorAll('.arc-btn').forEach(el=>el.remove())
 }
 
+function arcLayout(list){
+  const n=list.length
+  const step=n>1?90/(n-1):0
+  const cx=orb.offsetLeft+ORB/2, cy=orb.offsetTop+ORB/2
+  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
+  const BW=64,BH=56
+  // 最少半径由相邻按钮弦长决定：按钮宽 72 + 间隙 8，留 4px 余量
+  let r=n>1?Math.ceil((BW/2+4)/Math.sin((step/2)*Math.PI/180))+4:0
+  const orbBox={left:cx-ORB/2-2,top:cy-ORB/2-2,right:cx+ORB/2+2,bottom:cy+ORB/2+2}
+  const collide=(a,b)=>a.left<b.right+6&&b.left<a.right+6&&a.top<b.bottom+6&&b.top<a.bottom+6
+  const layout=(radius)=>list.map((kind,i)=>{
+    const a=(ARC[corner]+step*i)*Math.PI/180
+    const left=clamp(cx+Math.cos(a)*radius-BW/2,2,SIZE-BW-2)
+    const top=clamp(cy+Math.sin(a)*radius-BH/2,2,SIZE-BH-2)
+    return {left,top,right:left+BW,bottom:top+BH}
+  })
+  for(;r<=280;r+=4){
+    const rects=layout(r)
+    const clear=rects.every((rc,i)=>!collide(rc,orbBox)&&rects.every((o,j)=>j<=i||!collide(rc,o)))
+    if(clear) return {radius:r,rects}
+  }
+  return {radius:280,rects:layout(280)}
+}
 function renderArc(){
   clearArc()
   if(!expanded||subjectsOpen) return
   const list=items.filter(k=>LEGEND[k])
-  const cx=orb.offsetLeft+ORB/2, cy=orb.offsetTop+ORB/2
-  // 以小球为圆心做四分之一圆扇形展开：每颗按钮占 90/(n-1) 度，半径取 290px，
-  // 相邻圆心距约 113px，78px 宽的按钮之间留 35px 空隙；205px 时贴边按钮被
-  // clamp 回窗内后仍会和斜向那颗压住 8px（旧版 58 度 + 半径 126 更是挤成一团）。
-  const n=list.length
-  const radius=n>1?R:0
-  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
+  const {rects}=arcLayout(list)
   list.forEach((kind,i)=>{
-    const deg=ARC[corner]+(n>1?(90/(n-1))*i:45)
-    const a=deg*Math.PI/180
     const el=document.createElement('button')
     el.className='arc-btn'
     el.innerHTML='<span class="glyph">'+LEGEND[kind][0]+'</span><span>'+LEGEND[kind][1]+'</span>'
-    el.style.left=clamp(cx+Math.cos(a)*radius-39,2,SIZE-78-2)+'px'
-    el.style.top=clamp(cy+Math.sin(a)*radius-33,2,SIZE-66-2)+'px'
+    el.style.left=rects[i].left+'px'
+    el.style.top=rects[i].top+'px'
     el.addEventListener('click',ev=>{ev.stopPropagation();choose(kind)})
     document.body.appendChild(el)
   })
@@ -200,12 +227,30 @@ function closeAll(){
 }
 
 function toggle(){
+  if(toggling) return
   if(subjectsOpen){closeAll();api.setExpanded(false);return}
-  const want=!expanded
-  api.setExpanded(want).then(v=>{
+  if(expanded){
+    // 先让扇形淡出，再缩窗：窗口先缩会把按钮硬裁掉，看起来就是闪一下
+    toggling=true
+    document.body.classList.remove('open')
+    document.body.classList.add('closing')
+    setTimeout(()=>{
+      api.setExpanded(false).then(()=>{
+        toggling=false
+        expanded=false
+        document.body.classList.remove('closing')
+        place()
+        renderArc()
+      })
+    },120)
+    return
+  }
+  toggling=true
+  api.setExpanded(true).then(v=>{
+    toggling=false
     expanded=v
     document.body.classList.toggle('open',v&&!subjectsOpen)
-    // 展开/收起会换掉窗口尺寸，重算一次小球位置（否则会在新窗口里停留在旧坐标）
+    // 展开会换窗口尺寸，重算小球位置（否则会停留在旧坐标）
     place()
     renderArc()
   })
@@ -241,11 +286,12 @@ orb.addEventListener('pointerdown',e=>{
 orb.addEventListener('pointermove',e=>{
   if(!dragging)return
   if(Math.abs(e.screenX-startX)+Math.abs(e.screenY-startY)>3) moved=true
-  if(moved) api.dragTo(e.screenX,e.screenY)
+  if(moved) queueMove(e.screenX,e.screenY)
 })
 orb.addEventListener('pointerup',e=>{
   if(!dragging)return
   dragging=false
+  if(moveRaf){cancelAnimationFrame(moveRaf);moveRaf=0;pendingMove=null}
   if(moved){
     api.endDrag().then(r=>{corner=r.corner;place();renderArc()})
   }else{
@@ -351,8 +397,10 @@ function applyExpanded(next: boolean): boolean {
   }
   expanded = next
   if (win && !win.isDestroyed()) {
+    const wasVisible = win.isVisible()
     win.setBounds(boundsFor(next), false)
-    if (next) revealFloating(4)
+    // 已上屏的窗口只改尺寸：再走 reveal 会做 1px 尺寸抖动和 moveTop，表现为每次展开闪一下。
+    if (next && !wasVisible) revealFloating(4)
   }
   return expanded
 }
@@ -375,7 +423,8 @@ function revealFloating(attempt: number): void {
   const target = win
   if (!target || target.isDestroyed()) return
   try {
-    if (!target.isVisible()) {
+    const wasVisible = target.isVisible()
+    if (!wasVisible) {
       if (process.platform === 'win32') {
         target.show()
         target.blur()
@@ -384,12 +433,13 @@ function revealFloating(attempt: number): void {
         if (!target.isVisible()) target.show()
       }
     }
-    if (process.platform === 'win32') {
+    // 1px 尺寸轻推只用于首帧唤醒；窗口已可见时再推会闪屏
+    if (process.platform === 'win32' && !wasVisible) {
       const b = target.getBounds()
       target.setBounds({ x: b.x, y: b.y, width: b.width + 1, height: b.height }, false)
       target.setBounds(b, false)
+      target.moveTop()
     }
-    target.moveTop()
     if (target.isVisible()) releaseFocusable(target)
   } catch (error) {
     logFloating(`reveal#${attempt} 失败：${String(error)}`)
@@ -605,8 +655,9 @@ function applyConfig(config: { enabled?: boolean; items?: unknown; scale?: unkno
   }
   writeJson(CONFIG_FILE, stored)
   if (stored.enabled) {
+    const existed = Boolean(win && !win.isDestroyed())
     createWindow()
-    revealFloating(0)
+    if (!existed) revealFloating(0)
     pushConfig()
     // 收起态下改大小：窗口跟着球径重排（圆心不变），页面收到新 scale 后同步球体
     if (scaleChanged && win && !win.isDestroyed() && !expanded) {
