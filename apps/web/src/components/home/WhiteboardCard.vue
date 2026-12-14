@@ -10,7 +10,7 @@
     <canvas
       ref="canvasRef"
       class="whiteboard-canvas"
-      :class="{ 'is-idle': !started }"
+      :class="{ 'is-idle': !started || disabled }"
       @pointercancel="onPointerUp"
       @pointerdown="onPointerDown"
       @lostpointercapture="onLostCapture"
@@ -106,6 +106,8 @@ let strokes: Stroke[] = []
 let actions: Action[] = []
 let drawing: Stroke | null = null
 let erasing = false
+/** 当前这次手势的 pointerId：多指时只认第一根手指 */
+let activePointerId: number | null = null
 let erased: Array<{ index: number; stroke: Stroke }> = []
 let saveTimer = 0
 let ro: ResizeObserver | null = null
@@ -196,9 +198,10 @@ function redraw(): void {
 function eventPoint(event: PointerEvent): StrokePoint {
   const el = wrapRef.value
   const rect = el?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 }
+  // 夹到 0~1：指针捕获后可能拖出画布，越界点会让缩放/导出错位
   return {
-    x: (event.clientX - rect.left) / Math.max(1, rect.width),
-    y: (event.clientY - rect.top) / Math.max(1, rect.height),
+    x: Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width))),
+    y: Math.min(1, Math.max(0, (event.clientY - rect.top) / Math.max(1, rect.height))),
     p: event.pressure > 0 ? event.pressure : undefined,
   }
 }
@@ -276,9 +279,15 @@ function scheduleSave(): void {
 
 function onPointerDown(event: PointerEvent): void {
   if (props.disabled || !started.value) return
+  if (activePointerId !== null) return
   const canvas = canvasRef.value
   if (!canvas) return
-  canvas.setPointerCapture(event.pointerId)
+  try {
+    canvas.setPointerCapture(event.pointerId)
+  } catch {
+    // 指针已经抬起等极端情况：不捕获也能在画布内继续画
+  }
+  activePointerId = event.pointerId
   const point = eventPoint(event)
   if (tool.value === 'eraser') {
     erasing = true
@@ -292,6 +301,7 @@ function onPointerDown(event: PointerEvent): void {
 
 function onPointerMove(event: PointerEvent): void {
   if (props.disabled) return
+  if (activePointerId !== null && event.pointerId !== activePointerId) return
   const point = eventPoint(event)
   if (erasing) {
     eraseAt(point)
@@ -312,10 +322,13 @@ function onPointerMove(event: PointerEvent): void {
 function cancelDrawing(): void {
   drawing = null
   erasing = false
+  activePointerId = null
   erased = []
 }
 
-function onPointerUp(): void {
+function onPointerUp(event?: PointerEvent): void {
+  if (event && activePointerId !== null && event.pointerId !== activePointerId) return
+  activePointerId = null
   if (drawing) {
     strokes.push(drawing)
     actions.push({ type: 'add', stroke: drawing })
@@ -395,9 +408,11 @@ async function exportImage(): Promise<void> {
   out.height = canvas.height
   const context = out.getContext('2d')
   if (!context) return
-  // 透明底导出会变黑，先用卡片底色铺一层
-  context.fillStyle = getComputedStyle(wrapRef.value ?? document.documentElement).backgroundColor || '#ffffff'
-  if (context.fillStyle === 'rgba(0, 0, 0, 0)') context.fillStyle = '#ffffff'
+  // 透明底导出会变黑：先铺卡片底色，取不到就用主题 surface
+  const bg = getComputedStyle(wrapRef.value ?? document.documentElement).backgroundColor
+  const transparent = !bg || bg === 'transparent' || bg.endsWith(', 0)')
+  const surface = getComputedStyle(document.documentElement).getPropertyValue('--v-theme-surface').trim()
+  context.fillStyle = !transparent ? bg : surface ? 'rgb(' + surface + ')' : '#ffffff'
   context.fillRect(0, 0, out.width, out.height)
   context.drawImage(canvas, 0, 0)
   const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'))

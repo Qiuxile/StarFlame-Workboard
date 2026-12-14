@@ -91,7 +91,6 @@ function findInner(wrapper: HTMLElement): HTMLElement | undefined {
 }
 
 let unregister: (() => void) | null = null
-
 function sync(): void {
   unregister?.()
   unregister = null
