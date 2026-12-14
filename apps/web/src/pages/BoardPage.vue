@@ -1586,6 +1586,18 @@ void ensureWallpaperSources().then(() => {
   wallpaperSourceEpoch.value += 1
 })
 
+// 后台改动图源后，桌面端切回前台时不必重启也要生效
+function refreshWallpaperSources(): void {
+  void ensureWallpaperSources(true).then(() => {
+    wallpaperSourceEpoch.value += 1
+  })
+}
+function onWallpaperSourcesVisible(): void {
+  if (!document.hidden) refreshWallpaperSources()
+}
+window.addEventListener('focus', refreshWallpaperSources)
+document.addEventListener('visibilitychange', onWallpaperSourcesVisible)
+
 const wallpaperUrl = computed(() => {
   void wallpaperSourceEpoch.value
   const fromGallery = resolveGalleryWallpaper(bg.value.gallery, wallpaperDay.value)
@@ -2758,6 +2770,8 @@ onBeforeUnmount(() => {
   // 不断开实时连接：连接由全局持有，供其它页面与后台指令使用
   window.removeEventListener('resize', syncIsMobile)
   window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+  window.removeEventListener('focus', refreshWallpaperSources)
+  document.removeEventListener('visibilitychange', onWallpaperSourcesVisible)
   window.removeEventListener('pageshow', onPageShow)
   setOfflineNotify(null)
   setOfflineReloadHandler(null)

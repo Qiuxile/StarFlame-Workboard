@@ -172,8 +172,32 @@ export const FALLBACK_DYNAMIC_WALLPAPER_SOURCES: DynamicWallpaperSource[] = [
 
 const TOKEN_PREFIX = 'builtin-wallpaper:'
 
-let dynamicSources: DynamicWallpaperSource[] = FALLBACK_DYNAMIC_WALLPAPER_SOURCES
+const SOURCES_CACHE_KEY = 'sf.wallpaper.sources.v1'
+const SOURCES_TTL_MS = 60_000
+
+/** 上次成功从后台拉到的图源目录：按设备缓存，断网时仍按后台设置显示。 */
+function readCachedDynamicSources(): DynamicWallpaperSource[] {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    return sanitizeDynamicSources(JSON.parse(localStorage.getItem(SOURCES_CACHE_KEY) ?? 'null'))
+  } catch {
+    return []
+  }
+}
+
+function writeCachedDynamicSources(list: DynamicWallpaperSource[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(SOURCES_CACHE_KEY, JSON.stringify(list))
+  } catch {
+    // 隐私模式/存储写满：忽略，下一次打开再试
+  }
+}
+
+const cachedDynamicSources = readCachedDynamicSources()
+let dynamicSources: DynamicWallpaperSource[] = cachedDynamicSources.length ? cachedDynamicSources : FALLBACK_DYNAMIC_WALLPAPER_SOURCES
 let loadPromise: Promise<DynamicWallpaperSource[]> | null = null
+let lastLoadedAt = 0
 
 /** 当前生效的在线随机图源（后台可控；未拉到前用内置默认值保证旧 token 仍可用）。 */
 export function dynamicWallpaperSources(): DynamicWallpaperSource[] {
@@ -198,20 +222,24 @@ function sanitizeDynamicSources(raw: unknown): DynamicWallpaperSource[] {
 }
 
 /**
- * 拉取后台维护的在线随机图源目录；失败时静默保留内置默认值。
+ * 拉取后台维护的在线随机图源目录；失败时静默保留上次缓存或内置默认值。
  * 结果写入模块级变量，resolveWallpaperSource 会立即使用新值。
  */
 export async function ensureWallpaperSources(force = false): Promise<DynamicWallpaperSource[]> {
   if (!force && loadPromise) return loadPromise
+  if (!force && lastLoadedAt && Date.now() - lastLoadedAt < SOURCES_TTL_MS) return dynamicSources
   loadPromise = (async () => {
     try {
       const res = await fetch(apiBase + '/public/wallpaper-sources', { signal: AbortSignal.timeout(8000) })
       if (!res.ok) return dynamicSources
       const body = (await res.json()) as { data?: { items?: unknown } }
-      const list = sanitizeDynamicSources(body?.data?.items)
-      if (list.length) dynamicSources = list
+      // 后台返回空列表（全部停用）也要如实呈现，不能继续展示内置默认值
+      if (!Array.isArray(body?.data?.items)) return dynamicSources
+      dynamicSources = sanitizeDynamicSources(body.data.items)
+      lastLoadedAt = Date.now()
+      writeCachedDynamicSources(dynamicSources)
     } catch {
-      // 断网/本地模式：继续用默认值
+      // 断网/本地模式：继续用上次缓存的图源
     }
     return dynamicSources
   })()

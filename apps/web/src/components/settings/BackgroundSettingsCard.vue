@@ -260,7 +260,8 @@ const onlineSources = ref<DynamicWallpaperSource[]>(dynamicWallpaperSources())
 const isDragging = ref(false)
 
 onMounted(async () => {
-  onlineSources.value = await ensureWallpaperSources()
+  // 打开设置页时强制同步一次后台图源，避免沿用本会话早先的旧目录
+  onlineSources.value = await ensureWallpaperSources(true)
 })
 const uploadWarning = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
