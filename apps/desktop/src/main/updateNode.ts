@@ -2,7 +2,8 @@
  * 桌面端「检查更新节点」：给 electron-updater 选一个更新源（节点 1 / 节点 2），
  * 并在所选节点连不上时临时换道、恢复后自动切回。
  *
- * - 自动推荐：启动时测两个节点 latest.yml 的延迟，选更快的；之后每 30 分钟复测一次。
+ * - 自动推荐：启动时测两个节点更新清单（按平台取 latest.yml / latest-linux.yml）的延迟，
+ *   选更快的；之后每 30 分钟复测一次。
  * - 节点 1 / 节点 2：固定所选节点；该节点不可用时临时用另一节点并标记 degraded，
  *   每 60 秒回探所选节点，恢复后自动切回。
  *
@@ -61,7 +62,7 @@ const RECOVERY_PROBE_MS = envMs('SF_UPDATE_NODE_RECOVERY_MS', 60 * 1000)
 /** 自动推荐模式的复测间隔：网络环境变了也能跟上 */
 const AUTO_REPROBE_MS = envMs('SF_UPDATE_NODE_AUTO_REPROBE_MS', 30 * 60 * 1000)
 const LOG_MAX_BYTES = 512 * 1024
-/** latest.yml 的特征行；防止某些站点对未知路径返回 index.html 把测速打假 */
+/** 更新清单（latest.yml / latest-linux.yml）的特征行；防止某些站点对未知路径返回 index.html 把测速打假 */
 const MANIFEST_HINT = /^(version|versionCode|files):/m
 
 let mode: UpdateNodeMode = 'auto'

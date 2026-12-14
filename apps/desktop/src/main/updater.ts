@@ -83,8 +83,6 @@ async function checkForUpdatesThenDownload(): Promise<void> {
   maybeDownload(status.version)
 }
 
-/** 启动后首次检查的延迟：避开首屏加载抢带宽 */
-const FIRST_CHECK_DELAY_MS = 6 * 1000
 /** 常驻轮询间隔：5 分钟一次，新版本上线后最多 5 分钟就能被教室机器发现 */
 const CHECK_INTERVAL_MS = 5 * 60 * 1000
 /** 检查/下载出错后的重试间隔 */
@@ -156,7 +154,6 @@ function readVersionCode(info: UpdateInfo): number | null {
 }
 
 let intervalTimer: ReturnType<typeof setInterval> | null = null
-let firstTimer: ReturnType<typeof setTimeout> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let installTimer: ReturnType<typeof setTimeout> | null = null
 let spaceTimer: ReturnType<typeof setTimeout> | null = null
@@ -540,6 +537,17 @@ function applyUpdateFeed(): void {
   }
 }
 
+/**
+ * 应用一启动（whenReady）就调用：在创建主窗口之前先把两个更新节点的测速发出去，
+ * 让「启动 → 测速 → 选延迟更低的节点 → 检查更新」这一串尽早开始。
+ * 必须与 setupAutoUpdate 的前置条件保持一致（打包正式版、非 deb 安装）。
+ */
+export function prestartUpdateNode(): void {
+  if (!app.isPackaged) return
+  if (!AUTO_UPDATE_SUPPORTED) return
+  initUpdateNode()
+}
+
 /** 只在打包后的正式版本启用；开发态没有 app-update.yml，检查会直接报错 */
 export function setupAutoUpdate(): void {
   if (!app.isPackaged) {
@@ -634,11 +642,9 @@ export function setupAutoUpdate(): void {
     }
   })
 
-  // 启动 6 秒后先查一次，之后每 5 分钟轮询
-  firstTimer = setTimeout(() => {
-    firstTimer = null
-    void checkForUpdates()
-  }, FIRST_CHECK_DELAY_MS)
+  // 启动即检查一次：checkForUpdates 内部会 await ensureUpdateNodeReady()，
+  // 等启动测速选出延迟更低的节点后才真正发起请求；之后每 5 分钟轮询
+  void checkForUpdates()
   intervalTimer = setInterval(() => {
     void checkForUpdates()
   }, CHECK_INTERVAL_MS)
@@ -654,7 +660,6 @@ export function setupAutoUpdate(): void {
 }
 
 export function stopAutoUpdate(): void {
-  if (firstTimer) clearTimeout(firstTimer)
   if (intervalTimer) clearInterval(intervalTimer)
   if (installTimer) clearTimeout(installTimer)
   if (retryTimer) clearTimeout(retryTimer)
@@ -662,7 +667,6 @@ export function stopAutoUpdate(): void {
   if (pauseTimer) clearTimeout(pauseTimer)
   disarmStallTimer()
   stopUpdateNode()
-  firstTimer = null
   intervalTimer = null
   installTimer = null
   retryTimer = null
