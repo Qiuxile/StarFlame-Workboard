@@ -44,6 +44,8 @@ let stored: StoredFloating = { enabled: false, items: [...FLOATING_ITEMS] }
 let anchor: { x: number; y: number } | null = null
 /** 极端情况下窗口一直不可见时，重建一次窗口（每次运行只尝试一次） */
 let recreateTried = false
+/** Windows 首帧用可聚焦窗口 show() 落屏，500ms 后再收回可聚焦（每次建窗一次） */
+let focusableReleased = false
 
 const iconSvg = `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="sfg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFA53A"/><stop offset="1" stop-color="#F4511E"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="#1A1310"/><path fill="url(#sfg)" d="M18 14c.8 5.8 2.8 7.8 8.6 8.6-5.8.8-7.8 2.8-8.6 8.6-.8-5.8-2.8-7.8-8.6-8.6 5.8-.8 7.8-2.8 8.6-8.6z"/><rect x="29" y="20" width="25" height="6" rx="3" fill="url(#sfg)"/><rect x="17" y="34" width="37" height="6" rx="3" fill="#F7E9DC" opacity=".58"/><rect x="17" y="44" width="21" height="6" rx="3" fill="#F7E9DC" opacity=".3"/></svg>`
 
@@ -326,15 +328,22 @@ function logFloating(message: string): void {
 
 /**
  * 透明无边框窗口在部分 Windows 显卡/驱动上会「show 了但整窗不上屏」或首帧不重绘。
- * 这里统一兜底：showInactive 失败再 show，Windows 上轻推一次尺寸触发重绘，最后挪到最上层。
+ * 首帧策略（Windows）：建窗时先保持可聚焦，用 show()（而不是 showInactive）确保真正落到桌面，
+ * 立刻 blur() 把焦点还给看板，500ms 后 setFocusable(false) 收回「不抢焦点」；
+ * 再轻推一次尺寸触发重绘，最后挪到最上层。非 Windows 仍用 showInactive。
  */
 function revealFloating(attempt: number): void {
   const target = win
   if (!target || target.isDestroyed()) return
   try {
     if (!target.isVisible()) {
-      target.showInactive()
-      if (!target.isVisible()) target.show()
+      if (process.platform === 'win32') {
+        target.show()
+        target.blur()
+      } else {
+        target.showInactive()
+        if (!target.isVisible()) target.show()
+      }
     }
     if (process.platform === 'win32') {
       const b = target.getBounds()
@@ -342,6 +351,7 @@ function revealFloating(attempt: number): void {
       target.setBounds(b, false)
     }
     target.moveTop()
+    if (target.isVisible()) releaseFocusable(target)
   } catch (error) {
     logFloating(`reveal#${attempt} 失败：${String(error)}`)
   }
@@ -359,9 +369,25 @@ function revealFloating(attempt: number): void {
   }
 }
 
+/** Windows：首帧落屏后收回可聚焦，之后点击悬浮球不会抢走看板/其它窗口的焦点 */
+function releaseFocusable(target: BrowserWindow): void {
+  if (process.platform !== 'win32' || focusableReleased) return
+  focusableReleased = true
+  setTimeout(() => {
+    if (target.isDestroyed()) return
+    try {
+      target.setFocusable(false)
+      logFloating('首帧落屏后已收回可聚焦')
+    } catch (error) {
+      logFloating(`setFocusable(false) 失败：${String(error)}`)
+    }
+  }, 500)
+}
+
 function createWindow(): void {
   if (win && !win.isDestroyed()) return
   const bounds = boundsFor(false)
+  focusableReleased = false
   win = new BrowserWindow({
     x: bounds.x,
     y: bounds.y,
@@ -377,7 +403,9 @@ function createWindow(): void {
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    focusable: false,
+    // Windows 上 focusable:false 的窗口对 showInactive() 的落屏表现不稳定（部分显卡驱动整窗不上屏），
+    // 这里先可聚焦，首帧落屏后再 setFocusable(false) 收回。
+    focusable: true,
     hasShadow: false,
     show: false,
     webPreferences: {
