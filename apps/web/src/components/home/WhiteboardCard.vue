@@ -10,13 +10,19 @@
     <canvas
       ref="canvasRef"
       class="whiteboard-canvas"
+      :class="{ 'is-idle': !started }"
       @pointercancel="onPointerUp"
       @pointerdown="onPointerDown"
       @lostpointercapture="onLostCapture"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
     />
-    <div v-if="strokeCount === 0 && !disabled" class="whiteboard-empty">点击开始书写</div>
+    <div v-if="!started && !disabled" class="whiteboard-start">
+      <button class="wb-start-btn" type="button" @click="started = true">
+        <v-icon icon="mdi-pencil" size="16" />
+        <span>开始书写</span>
+      </button>
+    </div>
 
     <div v-if="!disabled" class="whiteboard-tools" @pointerdown.stop @pointerup.stop>
       <button class="wb-btn" :class="{ 'is-on': tool === 'pen' }" title="画笔" type="button" @click="tool = 'pen'">
@@ -79,6 +85,8 @@ const tool = ref<'pen' | 'eraser'>('pen')
 const color = ref(themeInk())
 const widthRatio = ref(THIN)
 const strokeCount = ref(0)
+/** 是否已点「开始书写」：不持久化，刷新后重新出现，避免误触 */
+const started = ref(false)
 const canUndo = ref(false)
 
 const palette = [
@@ -267,7 +275,7 @@ function scheduleSave(): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
-  if (props.disabled) return
+  if (props.disabled || !started.value) return
   const canvas = canvasRef.value
   if (!canvas) return
   canvas.setPointerCapture(event.pointerId)
@@ -452,19 +460,41 @@ onBeforeUnmount(() => {
   cursor: crosshair;
 }
 
+/* 未点「开始书写」前画布不接收指针：从卡片上滑过照常滚动页面、不会误写 */
+.whiteboard-canvas.is-idle {
+  pointer-events: none;
+  touch-action: auto;
+  cursor: default;
+}
+
 .whiteboard--eraser .whiteboard-canvas {
   cursor: cell;
 }
 
-.whiteboard-empty {
+.whiteboard-start {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  opacity: 0.45;
   pointer-events: none;
+}
+
+.wb-start-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: inherit;
+  opacity: 0.8;
+  background: rgba(127, 127, 127, 0.18);
+  pointer-events: auto;
+}
+
+.wb-start-btn:hover {
+  opacity: 1;
 }
 
 .whiteboard-tools {
