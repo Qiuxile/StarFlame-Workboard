@@ -148,7 +148,7 @@
           <tbody>
             <tr v-for="(info, index) in draft.examInfos" :key="index">
               <td>
-                <v-select
+                <v-combobox
                   v-model="info.subjectId"
                   autocomplete="off"
                   density="compact"
@@ -156,8 +156,9 @@
                   item-title="name"
                   item-value="id"
                   :items="subjectOptions"
-                  placeholder="选择科目"
+                  placeholder="选择或直接输入科目名称"
                   variant="outlined"
+                  @update:model-value="(value: unknown) => onSubjectInput(info, value)"
                 />
               </td>
               <td><v-text-field v-model="info.start" density="compact" hide-details type="datetime-local" variant="outlined" /></td>
@@ -229,6 +230,7 @@ const draft = reactive<ExamConfigDraft>({
   examInfos: props.modelValue.examInfos.map((item) => ({ ...item })),
 })
 
+/** 服务器 ULID 形状：只有这种「历史科目 id」才允许进候选；自由填写的名字不算科目 */
 const UID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{20,}$/i
 
 /** 下拉选项：本班科目 + 历史数据里出现但已不在科目表中的条目（用记录住的名字兜底，绝不显示 ID） */
@@ -237,11 +239,22 @@ const subjectOptions = computed(() => {
   const known = new Set(options.map((item) => item.id))
   for (const row of draft.examInfos) {
     if (!row.subjectId || known.has(row.subjectId)) continue
+    // 自由填写的科目名只留在这一行上，不变成下拉候选，也不创建科目
+    if (!UID_PATTERN.test(row.subjectId)) continue
     known.add(row.subjectId)
     options.push({ id: row.subjectId, name: row.name?.trim() || '未知科目' })
   }
   return options
 })
+
+/** 手输科目名：匹配本班科目就用它的 id；否则按自由名称保存，保存时 subjectId 置空（不创建科目） */
+function onSubjectInput(info: ExamInfoRow, value: unknown): void {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return
+  const hit = props.subjects.find((item) => item.id === raw || item.name === raw)
+  info.subjectId = hit ? hit.id : raw
+  info.name = hit ? hit.name : raw
+}
 
 watch(
   () => props.modelValue,

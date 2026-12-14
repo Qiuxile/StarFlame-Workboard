@@ -140,9 +140,10 @@ async function saveConfig(value: ExamConfigDraft): Promise<void> {
       room: value.room || null,
       subjects: value.examInfos.map((item) => {
         const matched = props.subjects.find((s) => s.id === item.subjectId || s.name === item.subjectId)
+        // 自由填写的科目名只作为 name 快照保存（subjectId 留空），不创建新科目
         return {
           subjectId: matched ? matched.id : null,
-          name: matched ? matched.name : item.name?.trim() || '其他',
+          name: matched ? matched.name : item.name?.trim() || item.subjectId.trim() || '其他',
           startAt: toIso(item.start),
           endAt: toIso(item.end),
         }

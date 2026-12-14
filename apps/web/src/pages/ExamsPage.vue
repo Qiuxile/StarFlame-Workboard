@@ -249,10 +249,10 @@ async function saveConfig(value: ExamConfigDraft): Promise<void> {
       note: value.message || null,
       room: value.room || null,
       subjects: value.examInfos.map((item) => {
-        const matched = subjects.value.find((s) => s.id === item.subjectId)
+        const matched = subjects.value.find((s) => s.id === item.subjectId || s.name === item.subjectId)
         return {
           subjectId: matched ? matched.id : null,
-          name: matched ? matched.name : item.name?.trim() || '其他',
+          name: matched ? matched.name : item.name?.trim() || item.subjectId.trim() || '其他',
           startAt: toIso(item.start),
           endAt: toIso(item.end),
         }
