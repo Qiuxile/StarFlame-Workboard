@@ -422,6 +422,9 @@ function createWindow(): void {
   })
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setVisibleOnAllWorkspaces(true)
+  logFloating(
+    `createWindow anchor=${JSON.stringify(anchor)} bounds=${JSON.stringify(win.getBounds())} platform=${process.platform}`,
+  )
   // ready-to-show 在个别显卡驱动上可能不触发（主窗口踩过同一个坑），
   // 没有兜底时悬浮球窗口会一直保持 show:false，用户只看到「开了开关但没有球」。
   const self = win
@@ -544,6 +547,11 @@ function registerIpc(): void {
 }
 
 function applyConfig(config: { enabled?: boolean; items?: unknown }): void {
+  logFloating(
+    `configure 收到 enabled=${String(config.enabled)} items=${
+      Array.isArray(config.items) ? config.items.length : 'n/a'
+    }（落盘前 ${stored.enabled ? '开' : '关'}）`,
+  )
   stored = {
     ...stored,
     enabled: typeof config.enabled === 'boolean' ? config.enabled : stored.enabled,
@@ -555,6 +563,7 @@ function applyConfig(config: { enabled?: boolean; items?: unknown }): void {
     revealFloating(0)
     pushConfig()
   } else {
+    logFloating('configure 解析为关闭 → 不建窗')
     destroyWindow()
   }
 }
@@ -562,6 +571,7 @@ function applyConfig(config: { enabled?: boolean; items?: unknown }): void {
 export function initFloating(): void {
   stored = readJson<StoredFloating>(CONFIG_FILE, { enabled: false, items: [...FLOATING_ITEMS] })
   stored.items = sanitizeItems(stored.items)
+  logFloating(`initFloating 启动读取 enabled=${stored.enabled ? '开' : '关'} items=${stored.items.length}`)
   registerIpc()
   const reposition = (): void => {
     if (!win || win.isDestroyed()) return
