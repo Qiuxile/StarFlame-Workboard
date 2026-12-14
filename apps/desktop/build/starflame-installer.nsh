@@ -202,7 +202,12 @@ Var sfPath           ; 选中项对应的目标目录
     SetCtlColors $sfCapt "${SF_ACCENT_3}" "${SF_BG}"
 
     ; 下拉框：C: / D: / ...
-    ${NSD_CreateDropList} 14u 30u 172u 80u ""
+    ; 注意：CreateDropList 的高度在 Windows 上就是「收起态」控件高度（Wine 会自动夹到
+    ; 单行高，所以 wine 里看不出问题）。原来给 80u，收起时控件高达 80u，里面只有顶部
+    ; 一行文字、下方留大片空白，正好压住 46u 处的「目标位置」一行——这就是用户截图里
+    ; 两行字叠在一起的原因。这里只给单行高度；下拉展开的条数改用 CB_SETMINVISIBLE
+    ; （0x415，Vista+）单独控制。
+    ${NSD_CreateDropList} 14u 30u 172u 14u ""
     Pop $sfRadio
     SendMessage $sfRadio ${WM_SETFONT} $sfFont 0
 
@@ -235,6 +240,9 @@ Var sfPath           ; 选中项对应的目标目录
     ${EndIf}
     ${NSD_CB_SetSelectionIndex} $sfRadio $1
     ${NSD_OnChange} $sfRadio sfPathChange
+
+    ; 展开时最多显示 6 行，避免磁盘多时列表被裁；与控件收起高度无关
+    System::Call 'user32::SendMessage(p $sfRadio, i 0x415, i 6, i 0)'
 
     ; 目标目录预览（浅色重一点，方便核对）
     ${NSD_CreateLabel} 0 46u 100% 18u ""

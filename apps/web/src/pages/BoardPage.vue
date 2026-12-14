@@ -2773,7 +2773,9 @@ onBeforeUnmount(() => {
 .layout-edit-dock {
   position: fixed;
   left: 50%;
-  bottom: calc(64px + env(safe-area-inset-bottom));
+  /* 底部悬浮工具条停在 y≈24–72px（FloatingToolbar 的 card bottom:24px + 高约 48px），
+     原 64px 会让「编辑布局」按钮压进工具条里；抬到工具条上方留 16px 间距。 */
+  bottom: calc(88px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 99;
   display: flex;
