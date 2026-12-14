@@ -10,9 +10,8 @@
  * 偏好存 userData/update-node.json，和静默更新开关分开，避免升级时互相覆盖。
  */
 import { appendFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
-import { request } from 'node:https'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { app, net } from 'electron'
 import { CHANNEL } from './env'
 import { readJson, writeJson } from './store'
 import {
@@ -138,44 +137,59 @@ function push(): void {
 /**
  * 探测一个节点的更新清单延迟。
  * 用 GET 而不是 HEAD：nginx / 七牛对 HEAD 的处理不一致，GET 更接近真实拉清单耗时。
+ * 必须走 Electron 的 net（Chromium 网络栈），与 electron-updater 的实际更新请求同一条路：
+ * node:https 不走系统代理 / PAC、不用系统证书库，Windows 上开了系统代理（Clash、学校代理）
+ * 或杀软做 HTTPS 拦截时，会出现「更新检查正常、但两个节点测速都失败」。
+ * 超时由自己计时并 abort，覆盖 DNS / TCP / TLS 建连阶段（Node 的 timeout 只管 socket）。
  */
 function probe(node: UpdateNodeId): Promise<number | null> {
   const url = probeUrl(node, CHANNEL)
   return new Promise((resolve) => {
     const startedAt = Date.now()
     let settled = false
-    const done = (value: number | null): void => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const done = (value: number | null, reason?: string): void => {
       if (settled) return
       settled = true
+      if (timer) clearTimeout(timer)
+      if (value == null && reason) log('warn', `${UPDATE_NODE_LABELS[node]} 测速失败：${reason}`)
       resolve(value)
     }
-    const req = request(
-      url,
-      {
-        method: 'GET',
-        timeout: PROBE_TIMEOUT_MS,
-        headers: { 'cache-control': 'no-cache', pragma: 'no-cache' },
-      },
-      (res) => {
-        if (res.statusCode !== 200) {
-          res.resume()
-          done(null)
-          return
-        }
-        let body = ''
-        res.setEncoding('utf8')
-        res.on('data', (chunk: string) => {
-          if (body.length < 2048) body += chunk
-        })
-        res.on('end', () => done(MANIFEST_HINT.test(body) ? Math.max(1, Date.now() - startedAt) : null))
-        res.on('error', () => done(null))
-      },
-    )
-    req.on('timeout', () => {
-      req.destroy()
-      done(null)
+    let req: Electron.ClientRequest
+    try {
+      req = net.request({ method: 'GET', url, redirect: 'follow' })
+    } catch (err) {
+      done(null, (err as Error).message || '请求创建失败')
+      return
+    }
+    req.setHeader('cache-control', 'no-cache')
+    req.setHeader('pragma', 'no-cache')
+    timer = setTimeout(() => {
+      req.abort()
+      done(null, `超时（${PROBE_TIMEOUT_MS} ms）`)
+    }, PROBE_TIMEOUT_MS)
+    req.on('response', (res) => {
+      if (res.statusCode !== 200) {
+        res.on('data', () => undefined)
+        res.on('end', () => done(null, `HTTP ${res.statusCode}`))
+        res.on('error', () => done(null, `HTTP ${res.statusCode}`))
+        return
+      }
+      let size = 0
+      const chunks: Buffer[] = []
+      res.on('data', (chunk: Buffer) => {
+        if (size >= 2048) return
+        chunks.push(chunk)
+        size += chunk.length
+      })
+      res.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8')
+        if (MANIFEST_HINT.test(body)) done(Math.max(1, Date.now() - startedAt))
+        else done(null, '响应不是更新清单')
+      })
+      res.on('error', (err: Error) => done(null, err.message || '响应读取失败'))
     })
-    req.on('error', () => done(null))
+    req.on('error', (err: Error) => done(null, err.message || '请求失败'))
     req.end()
   })
 }
