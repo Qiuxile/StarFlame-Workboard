@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { readJson, writeJson } from './store'
 import { showMainWindow } from './tray'
 import { getMainWindow } from './window'
+import { openToolWindow, type ToolKind } from './toolWindow'
 
 /**
  * 桌面端常驻悬浮球：一个无边框透明小窗，贴在屏幕边缘，
@@ -540,23 +541,27 @@ function destroyWindow(): void {
   win = null
 }
 
+const TOOL_KINDS: readonly ToolKind[] = ['random', 'homework', 'timer', 'stopwatch']
+
 function forwardAction(kind: string, subjectId?: string): void {
-  const send = (attempt: number): void => {
-    const main = getMainWindow()
-    if (!main || main.isDestroyed()) {
-      if (attempt === 0) {
-        showMainWindow()
-        setTimeout(() => send(1), 800)
-      }
-      return
-    }
+  applyExpanded(false)
+  if (kind === 'board') {
+    showMainWindow()
+    return
+  }
+  if ((TOOL_KINDS as readonly string[]).includes(kind)) {
+    // 工具弹窗直接以独立小窗在屏幕正中打开，不再拉起整个看板
+    openToolWindow(kind as ToolKind, subjectId)
+    return
+  }
+  // 其它动作仍交给主窗口的看板处理
+  showMainWindow()
+  const main = getMainWindow()
+  if (main && !main.isDestroyed()) {
     if (!main.isVisible()) main.show()
     main.focus()
     main.webContents.send('sf:floating:action', { kind, subjectId })
   }
-  applyExpanded(false)
-  showMainWindow()
-  send(0)
 }
 
 function snapCenter(): { x: number; y: number } {

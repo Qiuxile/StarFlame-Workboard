@@ -15,6 +15,7 @@ import { APP_VERSION_CODE } from '@starflame/shared'
 import VersionBadge from '@/components/VersionBadge.vue'
 import UpdateNoticeDialog from '@/components/UpdateNoticeDialog.vue'
 import UpdateProgressDialog from '@/components/UpdateProgressDialog.vue'
+import ToolPopupPage from '@/pages/ToolPopupPage.vue'
 import { initDataSource } from '@/lib/dataSource'
 import { initDesktopFloating } from '@/lib/desktopFloating'
 import { initSilentUpdatePreference } from '@/lib/updatePreference'
@@ -122,15 +123,38 @@ function migrateCardThemeToGlass(): void {
   }
 }
 
+type FloatingToolKind = 'random' | 'homework' | 'timer' | 'stopwatch'
+
+/** 悬浮球工具窗参数：index.html?floatingTool=random|homework|timer|stopwatch(&subjectId=...) */
+function readFloatingTool(): { kind: FloatingToolKind; subjectId?: string } | null {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const kind = params.get('floatingTool')
+    if (kind === 'random' || kind === 'homework' || kind === 'timer' || kind === 'stopwatch') {
+      return { kind, subjectId: params.get('subjectId') || undefined }
+    }
+  } catch {
+    // 取不到参数时按普通页面挂载
+  }
+  return null
+}
+
 export function mountPage(PageComponent: Component, options?: { public?: boolean; versionBadge?: boolean }): void {
+  // 桌面端悬浮球打开的独立工具窗：同一个 index.html，只挂一个对话框
+  const floatingTool = readFloatingTool()
   const app = createApp({
     // 版本号徽标只在首页显示（首页入口传 versionBadge: true），其他页面不再挂它
     // UpdateNoticeDialog 只在桌面端且刚被自动更新过时弹一次
     render: () =>
       h(VApp, null, {
         default: () => [
-          h(PageComponent),
-          ...(options?.versionBadge ? [h(VersionBadge)] : []),
+          floatingTool
+            ? h(ToolPopupPage as unknown as Component, {
+                kind: floatingTool.kind,
+                subjectId: floatingTool.subjectId,
+              })
+            : h(PageComponent),
+          ...(!floatingTool && options?.versionBadge ? [h(VersionBadge)] : []),
           h(UpdateNoticeDialog),
           h(UpdateProgressDialog),
         ],
@@ -216,6 +240,9 @@ export function mountPage(PageComponent: Component, options?: { public?: boolean
   }
 
   app.mount('#app')
+
+  // 工具窗只服务一次操作：不接悬浮球动作，也不重复建立心跳 / 实时连接
+  if (floatingTool) return
 
   // 桌面端常驻悬浮球：推送开关配置并接住它发来的菜单动作
   try {

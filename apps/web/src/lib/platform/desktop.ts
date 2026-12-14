@@ -123,6 +123,10 @@ export interface SfDesktopBridge {
     maximize(): Promise<void>
     close(): Promise<void>
   }
+  tool: {
+    /** 工具弹窗（随机点名/布置作业/计时器/秒表）关闭自己这个独立小窗 */
+    close(): Promise<void>
+  }
   cache: {
     read<T>(key: string): Promise<T | null>
     write(key: string, value: unknown): Promise<boolean>

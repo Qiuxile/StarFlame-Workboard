@@ -30,6 +30,10 @@ const api = {
     maximize: () => ipcRenderer.invoke('sf:window:maximize'),
     close: () => ipcRenderer.invoke('sf:window:close'),
   },
+  tool: {
+    /** 工具弹窗（随机点名/布置作业/计时器/秒表）关闭自己那个窗口 */
+    close: () => ipcRenderer.invoke('sf:tool:close') as Promise<void>,
+  },
   notice: {
     popup: (payload: unknown) => ipcRenderer.invoke('sf:notice:popup', payload) as Promise<boolean>,
     hide: () => ipcRenderer.invoke('sf:notice:popup:hide') as Promise<boolean>,

@@ -8,6 +8,7 @@ import { loadUpdateSchedule } from './updateSchedule'
 import { runDevCapture } from './devcapture'
 import { createTray, destroyTray, showMainWindow } from './tray'
 import { destroyFloating, initFloating } from './floating'
+import { closeToolWindows } from './toolWindow'
 import { setQuitting } from './appState'
 
 const APP_USER_MODEL_ID = 'cn.yanhuoyiyou.starflame.workboard'
@@ -72,6 +73,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     setQuitting(true)
     destroyFloating()
+    closeToolWindows()
     destroyTray()
   })
 }
