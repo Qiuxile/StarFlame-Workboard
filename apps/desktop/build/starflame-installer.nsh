@@ -62,6 +62,10 @@ Var sfIdx            ; 预览计算：选中项盘符在 $sfList 里的字符下
 Var sfChr            ; 枚举回调内：当前盘符字母
 Var sfLetter         ; 当前选中的盘符字母
 Var sfFree           ; 剩余空间（GB / MB，临时）
+Var sfEnumBits       ; 自枚举：GetLogicalDrives 返回的位图
+Var sfEnumIdx        ; 自枚举：当前字母下标（0=A）
+Var sfEnumFile       ; 自枚举：诊断日志句柄
+Var sfEnumLetters    ; 自枚举：A-Z 字母表
 Var sfY              ; 枚举回调内：默认选中项的下标
 Var sfDrvCount       ; 已枚举的本地磁盘数量
 Var sfRadio          ; 选盘下拉框句柄
@@ -107,11 +111,54 @@ Var sfPath           ; 选中项对应的目标目录
 ;   · 其它磁盘 = X:\StarFlame\StarFlameWorkboard；
 ;   · 升级安装时若仍选中老目录所在的盘，就沿用老目录，避免装出第二份。
 !macro sfDefinePathPage
-  ; 枚举本地磁盘（固定盘 + 可移动盘）的回调：$9 = 盘符字符串（形如 "C:\"），除 $9 外只能写本项目自己的变量
-  Function sfEnumDriveCb
-    StrCpy $sfChr $9 1
-    StrCpy $sfList "$sfList$sfChr|"
-    IntOp $sfDrvCount $sfDrvCount + 1
+  ; 自枚举盘符：不依赖 FileFunc 的 GetDrives typeset 解析（现场反馈在部分 Windows
+  ; 机器上只返回系统盘）。直接用 GetLogicalDrives + GetDriveTypeW：
+  ; 纳入 2=可移动磁盘、3=固定磁盘、4=网络驱动器；排除 5=光驱、6=内存盘。
+  ; 同时把枚举结果写进 %TEMP%\StarflameSetup-drives.log，排查问题时可直接取。
+  Function sfEnumDrives
+    ; 注意：这份 NSIS（3.09）里 $r0-$r9 不能当作变量读取（读出来是空串，
+    ; 只有 System::Call 的 .rN 写入、直接读 $N 才行）。历史上这里用 $rN
+    ; 读返回值，导致 sfEnumBits 恒为空、只剩系统盘兜底 —— 现场「只显示 C 盘」
+    ; 就是由此而来。这里统一改读 $0/$2，并先备份页面正在用的 $0-$3。
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    System::Call 'kernel32::GetLogicalDrives() i .r0'
+    StrCpy $sfEnumBits $0
+    StrCpy $sfEnumLetters "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    StrCpy $sfEnumIdx 0
+    FileOpen $sfEnumFile "$TEMP\StarflameSetup-drives.log" w
+    FileWrite $sfEnumFile "GetLogicalDrives=$sfEnumBits$\r$\n"
+    FileClose $sfEnumFile
+    ${Do}
+      ${If} $sfEnumIdx >= 26
+        ${ExitDo}
+      ${EndIf}
+      IntOp $1 $sfEnumBits & 1
+      ${If} $1 == 1
+        StrCpy $sfChr $sfEnumLetters 1 $sfEnumIdx
+        System::Call 'kernel32::GetDriveTypeW(w "$sfChr:\\") i .r2'
+        FileOpen $sfEnumFile "$TEMP\StarflameSetup-drives.log" a
+        FileWrite $sfEnumFile "letter=$sfChr type=$2$\r$\n"
+        FileClose $sfEnumFile
+        ${If} $2 == 2
+        ${OrIf} $2 == 3
+        ${OrIf} $2 == 4
+          StrCpy $sfList "$sfList$sfChr|"
+          IntOp $sfDrvCount $sfDrvCount + 1
+        ${EndIf}
+      ${EndIf}
+      IntOp $sfEnumBits $sfEnumBits >> 1
+      IntOp $sfEnumIdx $sfEnumIdx + 1
+    ${Loop}
+    FileOpen $sfEnumFile "$TEMP\StarflameSetup-drives.log" a
+    FileWrite $sfEnumFile "list=$sfList count=$sfDrvCount$\r$\n"
+    FileClose $sfEnumFile
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
   FunctionEnd
 
   ; 盘符 -> 目标目录（$sfLetter -> $sfPath）
@@ -173,10 +220,7 @@ Var sfPath           ; 选中项对应的目标目录
 
 	    ; 磁盘列表只枚举一次，退回本页时复用
 	    ${If} $sfList == ""
-	      ; 除了本地固定磁盘（HDD / GetDriveType=3），也纳入可移动磁盘（FDD / =2）：
-	      ; 教室里常见的「第二个盘」是外接硬盘或 U 盘，只按 HDD 过滤时它们在选盘页根本不会出现。
-	      ; 网络盘（NET）、光驱（CDROM）与内存盘（RAM）不是可靠的安装目标，仍然排除。
-	      ${GetDrives} "FDD+HDD" sfEnumDriveCb
+	      Call sfEnumDrives
 	    ${EndIf}
     ; 兜底：万一枚举不到固定磁盘，至少给出系统盘
     ${If} $sfDrvCount == 0
@@ -219,11 +263,22 @@ Var sfPath           ; 选中项对应的目标目录
       ${If} $sfChr == ""
         ${ExitDo}
       ${EndIf}
-      ${DriveSpace} "$sfChr:\" "/D=F /S=G" $sfFree
-      ${If} $sfFree == ""
-        StrCpy $0 "$sfChr: 本地磁盘"
+      ; 按实际类型出文案：光驱/内存盘已排除，这里只可能是固定盘、可移动盘或网络盘。
+      ; 网络盘不做剩余空间查询（断开的映射盘会让 GetDiskFreeSpaceEx 长时间卡住）。
+      System::Call 'kernel32::GetDriveTypeW(w "$sfChr:\\") i .r2'
+      ${If} $2 == 4
+        StrCpy $0 "$sfChr: 网络驱动器"
       ${Else}
-        StrCpy $0 "$sfChr: 本地磁盘  ·  剩余 $sfFree GB"
+        ${If} $2 == 2
+          StrCpy $3 "可移动磁盘"
+        ${Else}
+          StrCpy $3 "本地磁盘"
+        ${EndIf}
+        StrCpy $0 "$sfChr: $3"
+        ${DriveSpace} "$sfChr:\" "/D=F /S=G" $sfFree
+        ${If} $sfFree != ""
+          StrCpy $0 "$0  ·  剩余 $sfFree GB"
+        ${EndIf}
       ${EndIf}
       ${If} $sfChr == $sfSysDrive
         StrCpy $0 "$0（系统盘）"
