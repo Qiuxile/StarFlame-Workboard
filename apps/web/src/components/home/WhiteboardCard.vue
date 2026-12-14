@@ -377,6 +377,8 @@ function clearAll(): void {
   strokes = []
   strokeCount.value = 0
   canUndo.value = true
+  // 清空是「重新开始」的意图：把画布重新锁上，按钮回来，避免误触又画上
+  started.value = false
   redraw()
   scheduleSave()
 }
