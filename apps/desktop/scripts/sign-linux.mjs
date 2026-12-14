@@ -40,13 +40,20 @@ function runBuffer(cmd, args) {
 
 if (!existsSync(dir)) fail(`发布目录不存在：${dir}（先跑 pack.mjs ${channel}）`)
 
+const manifestPath = join(dir, 'latest-linux.yml')
+const manifestText = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : ''
+// 目录里会保留历史版本的包（例如 1022 旧包），优先按最新清单里的文件名取，
+// 避免把旧 deb 当成这次要签的产物（1022 排序在 1023 前面）。
+function fromManifest(ext) {
+  const m = manifestText.match(new RegExp(`- url: ([^\\n]+\\.${ext})`))
+  return m ? m[1].trim() : ''
+}
 const files = readdirSync(dir)
-const debName = files.find((n) => n.endsWith('.deb'))
-const appImageName = files.find((n) => n.endsWith('.AppImage'))
+const debName = fromManifest('deb') || files.filter((n) => n.endsWith('.deb')).sort().pop()
+const appImageName = fromManifest('AppImage') || files.filter((n) => n.endsWith('.AppImage')).sort().pop()
 if (!debName) fail('没有找到 .deb')
 const debPath = join(dir, debName)
 const appImagePath = appImageName ? join(dir, appImageName) : null
-const manifestPath = join(dir, 'latest-linux.yml')
 
 // ---------- GPG 密钥 ----------
 const fingerprint =
