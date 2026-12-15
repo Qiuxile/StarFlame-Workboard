@@ -189,17 +189,29 @@
         保存配置
       </v-btn>
     </div>
+
+    <!-- 考试看板全屏覆盖层：点击按钮时请求浏览器原生全屏，ESC 退出后关闭覆盖层 -->
+    <Teleport to="body">
+      <div v-show="boardOverlayOpen" class="exam-board-overlay" aria-label="星焰考试看板">
+        <iframe
+          ref="boardFrameRef"
+          allow="fullscreen; autoplay"
+          allowfullscreen
+          class="exam-board-frame"
+          title="星焰考试看板"
+        />
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { SubjectInfo } from '@starflame/shared'
-import { apiBase } from '@/lib/api'
+import { apiBase, getData } from '@/lib/api'
 import { useBoardStore } from '@/stores/board'
 import { mergeLocalSettings } from '@/lib/settingsWrite'
 import { readBellAutoOffsetConfig, readBellOffsetConfig } from '@/lib/bellOffset'
-import { openExternal } from '@/lib/platform'
 
 export interface ExamInfoRow {
   subjectId: string
@@ -238,10 +250,73 @@ const isEditMode = ref(false)
 const showPreview = ref(false)
 
 const board = useBoardStore()
-/** 当前班级设置（云端 + 本机覆盖），用于把课铃偏移与每日自动偏移同步给考试看板 */
-const boardSettings = computed(() => mergeLocalSettings((board.data?.settings ?? {}) as Record<string, unknown>))
+/**
+ * 当前班级设置（云端 + 本机覆盖），用于把课铃偏移与每日自动偏移同步给考试看板。
+ * 考试配置页只拉考试数据、不加载看板快照，此时 board.data 为空，
+ * 需要单独补拉一次 bootstrap，否则会把 0 偏移、未开启自动偏移带给考试看板。
+ */
+const fallbackSettings = ref<Record<string, unknown> | null>(null)
+const boardSettings = computed(() =>
+  mergeLocalSettings((board.data?.settings ?? fallbackSettings.value ?? {}) as Record<string, unknown>),
+)
 
-const EXAM_BOARD_URL = 'https://eb.yanhuoyiyou.cn/'
+const EXAM_BOARD_ORIGIN = 'https://eb.yanhuoyiyou.cn'
+const EXAM_BOARD_URL = EXAM_BOARD_ORIGIN + '/'
+const MSG_BOARD_EXIT = 'starflame-exam-board:exit'
+const MSG_BOARD_REENTER = 'starflame-exam-board:reenter'
+
+const boardOverlayOpen = ref(false)
+const boardFrameRef = ref<HTMLIFrameElement | null>(null)
+let boardFrameFullscreen = false
+
+function closeExamBoardOverlay(): void {
+  boardOverlayOpen.value = false
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+}
+
+function onBoardFullscreenChange(): void {
+  if (document.fullscreenElement === boardFrameRef.value) {
+    boardFrameFullscreen = true
+    return
+  }
+  // 从 iframe 全屏退出（ESC 或退出按钮）：关闭覆盖层，回到作业板
+  if (boardFrameFullscreen) {
+    boardFrameFullscreen = false
+    if (boardOverlayOpen.value) closeExamBoardOverlay()
+  }
+}
+
+function onBoardMessage(event: MessageEvent): void {
+  if (event.origin !== EXAM_BOARD_ORIGIN) return
+  const data = event.data as { type?: unknown } | null
+  if (!data || typeof data !== 'object') return
+  if (data.type === MSG_BOARD_EXIT) {
+    closeExamBoardOverlay()
+  } else if (data.type === MSG_BOARD_REENTER) {
+    boardOverlayOpen.value = true
+    void nextTick(() => {
+      const frame = boardFrameRef.value
+      if (frame && !document.fullscreenElement) {
+        void frame.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined)
+      }
+    })
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('fullscreenchange', onBoardFullscreenChange)
+  window.addEventListener('message', onBoardMessage)
+  // 预热：考试配置页没有加载看板快照，先补拉一次班级设置，点开考试看板时才能带上真实课铃偏移
+  void ensureBoardSettings()
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('fullscreenchange', onBoardFullscreenChange)
+  window.removeEventListener('message', onBoardMessage)
+  if (document.fullscreenElement === boardFrameRef.value) {
+    void document.exitFullscreen().catch(() => undefined)
+  }
+})
 
 function encodeBase64Url(text: string): string {
   const bytes = new TextEncoder().encode(text)
@@ -397,7 +472,24 @@ async function openConfig(): Promise<void> {
   success.value = '已在新窗口打开 ExamSchedule'
 }
 
-/** 打开星焰考试看板：把当前考试配置与作息课铃偏移一起带过去，直接进入全屏看板 */
+/** 确保读到班级设置：优先用已加载的看板快照，其次补拉 bootstrap，最后用本机覆盖值兜底 */
+async function ensureBoardSettings(): Promise<Record<string, unknown>> {
+  // 判据用云端快照本身：mergeLocalSettings 在本地模式下会混入本机设置，
+  // 若拿合并结果判断会误以为已加载，从而漏掉 schedule.bellOffset
+  const remote = (board.data?.settings ?? {}) as Record<string, unknown>
+  if (Object.keys(remote).length > 0) return boardSettings.value
+  if (fallbackSettings.value === null) {
+    try {
+      const boot = await getData<{ settings?: Record<string, unknown> }>('/board/bootstrap')
+      fallbackSettings.value = boot?.settings ?? {}
+    } catch {
+      fallbackSettings.value = {}
+    }
+  }
+  return boardSettings.value
+}
+
+/** 打开星焰考试看板：把当前考试配置与作息课铃偏移一起带过去，以浏览器原生全屏进入看板 */
 function openExamBoard(): void {
   if (!isValidConfig.value) {
     error.value = '请先填写完整的考试配置'
@@ -406,19 +498,31 @@ function openExamBoard(): void {
   try {
     const params = new URLSearchParams()
     params.set('cfg', encodeBase64Url(JSON.stringify(storageObject.value)))
-    const offset = readBellOffsetConfig(boardSettings.value)
-    const auto = readBellAutoOffsetConfig(boardSettings.value)
-    params.set('off', String(offset.seconds))
-    params.set('aon', auto.enabled ? '1' : '0')
-    params.set('aoff', String(auto.step))
     // 作业板的课铃偏移值是服务端已经按天累加后的当前值，考试看板会从起算日再按天累加；
     // 因此起算日固定为今天，保证打开当天两边显示的偏移量一致（之后两边各自按天累加）。
     const now = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
     const today = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
     params.set('base', today)
-    openExternal(EXAM_BOARD_URL + '?' + params.toString() + '#/screen')
-    success.value = '已打开星焰考试看板'
+    boardOverlayOpen.value = true
+    void nextTick(() => {
+      const frame = boardFrameRef.value
+      if (!frame) return
+      // 与点击同一个手势内请求全屏；被浏览器拒绝时仍以窗口内覆盖层展示
+      if (!document.fullscreenElement) {
+        void frame.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined)
+      }
+      // 设置可能在异步补拉中，取到后再拼地址，避免先带 0 偏移加载一次看板
+      void ensureBoardSettings().then((settings) => {
+        const offset = readBellOffsetConfig(settings)
+        const auto = readBellAutoOffsetConfig(settings)
+        params.set('off', String(offset.seconds))
+        params.set('aon', auto.enabled ? '1' : '0')
+        params.set('aoff', String(auto.step))
+        frame.src = EXAM_BOARD_URL + '?' + params.toString() + '#/screen'
+        success.value = '已打开星焰考试看板'
+      })
+    })
   } catch {
     error.value = '打开星焰考试看板失败'
   }
@@ -512,5 +616,19 @@ defineExpose({ setError, setSuccess })
 
 .h-100 {
   height: 100%;
+}
+
+.exam-board-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: #16130f;
+}
+
+.exam-board-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
 </style>
