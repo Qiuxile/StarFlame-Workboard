@@ -149,7 +149,7 @@
             <tr v-for="(info, index) in draft.examInfos" :key="index">
               <td>
                 <v-combobox
-                  v-model="info.subjectId"
+                  :model-value="subjectLabel(info)"
                   autocomplete="off"
                   density="compact"
                   hide-details
@@ -249,11 +249,37 @@ const subjectOptions = computed(() => {
 
 /** 手输科目名：匹配本班科目就用它的 id；否则按自由名称保存，保存时 subjectId 置空（不创建科目） */
 function onSubjectInput(info: ExamInfoRow, value: unknown): void {
-  const raw = typeof value === 'string' ? value.trim() : ''
-  if (!raw) return
-  const hit = props.subjects.find((item) => item.id === raw || item.name === raw)
-  info.subjectId = hit ? hit.id : raw
-  info.name = hit ? hit.name : raw
+  // VCombobox 默认 returnObject: true：选中下拉项时吐出的是 { id, name } 对象，手输时是字符串
+  const picked = typeof value === 'object' && value !== null
+    ? (value as { id?: unknown; name?: unknown })
+    : null
+  const pickedId = picked && typeof picked.id === 'string' ? picked.id : ''
+  const raw = picked ? String(picked.name ?? '').trim() : typeof value === 'string' ? value.trim() : ''
+  if (!raw && !pickedId) {
+    info.subjectId = ''
+    info.name = ''
+    return
+  }
+  const hit = props.subjects.find((item) => item.id === (pickedId || raw) || item.name === raw)
+  if (hit) {
+    info.subjectId = hit.id
+    info.name = hit.name
+    return
+  }
+  // 历史/跨班的科目 id（下拉里带出名字的候选）：按 id 保存并沿用显示名
+  if (pickedId) {
+    info.subjectId = pickedId
+    info.name = raw || info.name?.trim() || '未知科目'
+    return
+  }
+  info.subjectId = raw
+  info.name = raw
+}
+
+/** 编辑器里显示的文字：ULID 走 subjectName 映射成科目名，自由填写的名称原样显示 */
+function subjectLabel(info: ExamInfoRow): string {
+  if (!info.subjectId) return ''
+  return subjectName(info.subjectId, info.name)
 }
 
 watch(
