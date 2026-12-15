@@ -33,6 +33,16 @@
         prepend-icon="mdi-open-in-new"
         size="small"
         variant="elevated"
+        @click="openExamBoard"
+      >
+        打开星焰考试看板
+      </v-btn>
+      <v-btn
+        :disabled="!isValidConfig"
+        color="success"
+        prepend-icon="mdi-open-in-new"
+        size="small"
+        variant="elevated"
         @click="openConfig"
       >
         打开 ExamSchedule
@@ -186,6 +196,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { SubjectInfo } from '@starflame/shared'
 import { apiBase } from '@/lib/api'
+import { useBoardStore } from '@/stores/board'
+import { mergeLocalSettings } from '@/lib/settingsWrite'
+import { readBellAutoOffsetConfig, readBellOffsetConfig } from '@/lib/bellOffset'
+import { openExternal } from '@/lib/platform'
 
 export interface ExamInfoRow {
   subjectId: string
@@ -222,6 +236,19 @@ const error = ref('')
 const success = ref('')
 const isEditMode = ref(false)
 const showPreview = ref(false)
+
+const board = useBoardStore()
+/** 当前班级设置（云端 + 本机覆盖），用于把课铃偏移与每日自动偏移同步给考试看板 */
+const boardSettings = computed(() => mergeLocalSettings((board.data?.settings ?? {}) as Record<string, unknown>))
+
+const EXAM_BOARD_URL = 'https://eb.yanhuoyiyou.cn/'
+
+function encodeBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
 
 const draft = reactive<ExamConfigDraft>({
   examName: props.modelValue.examName,
@@ -368,6 +395,33 @@ async function openConfig(): Promise<void> {
   const url = 'https://es.examaware.cn/exam/?configUrl=' + encodeURIComponent(configUrl.value)
   window.open(url, '_blank')
   success.value = '已在新窗口打开 ExamSchedule'
+}
+
+/** 打开星焰考试看板：把当前考试配置与作息课铃偏移一起带过去，直接进入全屏看板 */
+function openExamBoard(): void {
+  if (!isValidConfig.value) {
+    error.value = '请先填写完整的考试配置'
+    return
+  }
+  try {
+    const params = new URLSearchParams()
+    params.set('cfg', encodeBase64Url(JSON.stringify(storageObject.value)))
+    const offset = readBellOffsetConfig(boardSettings.value)
+    const auto = readBellAutoOffsetConfig(boardSettings.value)
+    params.set('off', String(offset.seconds))
+    params.set('aon', auto.enabled ? '1' : '0')
+    params.set('aoff', String(auto.step))
+    // 作业板的课铃偏移值是服务端已经按天累加后的当前值，考试看板会从起算日再按天累加；
+    // 因此起算日固定为今天，保证打开当天两边显示的偏移量一致（之后两边各自按天累加）。
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const today = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
+    params.set('base', today)
+    openExternal(EXAM_BOARD_URL + '?' + params.toString() + '#/screen')
+    success.value = '已打开星焰考试看板'
+  } catch {
+    error.value = '打开星焰考试看板失败'
+  }
 }
 
 async function copyConfigUrl(): Promise<void> {
