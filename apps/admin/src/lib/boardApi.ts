@@ -34,6 +34,7 @@ export interface Exam {
   note?: string | null
   room?: string | null
   status: 'planned' | 'finished'
+  showOnBoard?: boolean
   subjects: ExamSubject[]
 }
 export interface Student {
@@ -177,7 +178,7 @@ export function deleteTeacher(classId: string, id: string) {
 export function getExams(classId: string) {
   return http.get<ApiEnvelope<{ items: Exam[] }>>('/board/exams', { params: { classId } }).then((r) => r.data.data.items)
 }
-export function createExam(classId: string, input: { title: string; note?: string | null; room?: string | null; subjects: ExamSubject[] }) {
+export function createExam(classId: string, input: { title: string; note?: string | null; room?: string | null; showOnBoard?: boolean; subjects: ExamSubject[] }) {
   return call<{ id: string; title: string }>('post', '/board/exams', classId, input)
 }
 export function updateExam(classId: string, id: string, input: Record<string, unknown>) {

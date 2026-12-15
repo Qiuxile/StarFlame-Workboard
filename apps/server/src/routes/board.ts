@@ -123,7 +123,7 @@ router.get('/bootstrap', readLimiter, async (req, res, next) => {
     const examRows = await db
       .select()
       .from(exams)
-      .where(and(eq(exams.classId, classId), eq(exams.status, 'planned')))
+      .where(and(eq(exams.classId, classId), eq(exams.status, 'planned'), eq(exams.showOnBoard, true)))
       .orderBy(asc(exams.createdAt))
       .limit(20)
 
@@ -238,6 +238,7 @@ router.get('/bootstrap', readLimiter, async (req, res, next) => {
         title: e.title,
         note: e.note,
         status: e.status,
+        showOnBoard: e.showOnBoard,
         subjects: examSubjectRows
           .filter((es) => es.examId === e.id)
           .map((es) => ({
@@ -804,6 +805,7 @@ router.get('/exams', readLimiter, async (req, res, next) => {
         note: e.note,
         room: e.room,
         status: e.status,
+        showOnBoard: e.showOnBoard,
         subjects: subRows
           .filter((s) => s.examId === e.id)
           .map((s) => ({ id: s.id, subjectId: s.subjectId, name: s.name, startAt: s.startAt, endAt: s.endAt, room: s.room, note: s.note })),
@@ -821,6 +823,7 @@ router.post('/exams', writeLimiter, requireWritable, validateBody(examCreateSche
       title: string
       note?: string | null
       room?: string | null
+      showOnBoard?: boolean
       subjects: Array<{ subjectId?: string | null; name?: string | null; startAt: string; endAt: string; room?: string | null; note?: string | null }>
     }
     const examId = newId()
@@ -832,6 +835,7 @@ router.post('/exams', writeLimiter, requireWritable, validateBody(examCreateSche
         note: input.note ?? null,
         room: input.room ?? null,
         status: 'planned',
+        showOnBoard: input.showOnBoard ?? true,
       })
       await tx.insert(examSubjects).values(
         input.subjects.map((item, index) => ({
@@ -869,6 +873,7 @@ router.patch('/exams/:id', writeLimiter, requireWritable, validateBody(examUpdat
       note?: string | null
       status?: 'planned' | 'finished'
       room?: string | null
+      showOnBoard?: boolean
       subjects?: Array<{ subjectId?: string | null; name?: string | null; startAt: string; endAt: string; room?: string | null; note?: string | null }>
     }
     const patch: Record<string, unknown> = {}
@@ -876,6 +881,7 @@ router.patch('/exams/:id', writeLimiter, requireWritable, validateBody(examUpdat
     if (input.note !== undefined) patch.note = input.note
     if (input.room !== undefined) patch.room = input.room
     if (input.status !== undefined) patch.status = input.status
+    if (input.showOnBoard !== undefined) patch.showOnBoard = input.showOnBoard
     await db.transaction(async (tx) => {
       if (Object.keys(patch).length > 0) {
         await tx.update(exams).set(patch).where(eq(exams.id, examId))

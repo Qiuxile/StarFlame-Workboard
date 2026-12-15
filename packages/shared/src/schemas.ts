@@ -179,13 +179,16 @@ export const examCreateSchema = z.object({
   title: z.string().trim().min(1, '考试名称不能为空').max(64),
   note: z.string().max(255).nullable().optional(),
   room: z.string().max(64).nullable().optional(),
+  showOnBoard: z.boolean().optional(),
   subjects: z.array(examSubjectSchema).min(1, '至少安排一科'),
 })
 
 export const examUpdateSchema = z.object({
   title: z.string().trim().min(1).max(64).optional(),
   note: z.string().max(255).nullable().optional(),
+  room: z.string().max(64).nullable().optional(),
   status: z.enum(['planned', 'finished']).optional(),
+  showOnBoard: z.boolean().optional(),
   subjects: z.array(examSubjectSchema).optional(),
 })
 

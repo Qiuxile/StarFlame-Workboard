@@ -4,6 +4,7 @@
       <div class="text-subtitle-2">共 {{ exams.length }} 场考试</div>
       <v-spacer />
       <v-btn size="small" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="load">刷新</v-btn>
+      <v-btn size="small" variant="tonal" prepend-icon="mdi-import" @click="openImport">导入 JSON</v-btn>
       <v-btn size="small" color="primary" variant="flat" prepend-icon="mdi-plus" @click="openCreate">新建考试</v-btn>
     </div>
 
@@ -11,7 +12,7 @@
 
     <!-- 骨架：考试列表本身是表格形态，用表格骨架 -->
     <div v-if="loading" class="sf-skel-surface" style="padding: 6px 8px">
-      <SfTableSkeleton :cols="5" :rows="6" />
+      <SfTableSkeleton :cols="6" :rows="6" />
     </div>
 
     <v-card v-else-if="!exams.length" variant="outlined" class="pa-8 text-center">
@@ -26,6 +27,7 @@
             <th>名称</th>
             <th class="col-hide-sm" style="width: 110px">状态</th>
             <th class="col-hide-sm" style="width: 90px">科目数</th>
+            <th class="col-hide-sm" style="width: 110px">前端看板</th>
             <th style="width: 210px">首场时间</th>
             <th style="width: 200px">操作</th>
           </tr>
@@ -35,7 +37,7 @@
             <td>
               <div class="font-weight-medium text-no-wrap">{{ exam.title }}</div>
               <div v-if="mobile" class="cell-sub">
-                {{ exam.status === 'finished' ? '已结束' : '待进行' }} · {{ exam.subjects.length }} 个科目
+                {{ exam.status === 'finished' ? '已结束' : '待进行' }} · {{ exam.subjects.length }} 个科目 · {{ exam.showOnBoard === false ? '不在前端展示' : '前端展示中' }}
               </div>
               <div v-if="exam.note" class="text-caption text-medium-emphasis">{{ exam.note }}</div>
             </td>
@@ -45,6 +47,18 @@
               </v-chip>
             </td>
             <td class="col-hide-sm">{{ exam.subjects.length }}</td>
+            <td class="col-hide-sm">
+              <v-switch
+                :model-value="exam.showOnBoard !== false"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :loading="visibilitySaving === exam.id"
+                :aria-label="'切换「' + exam.title + '」是否展示在前端看板'"
+                @update:model-value="(value) => toggleShowOnBoard(exam, Boolean(value))"
+              />
+            </td>
             <td class="text-caption">{{ formatTime(firstTime(exam)) }}</td>
             <td>
               <div class="row-actions">
@@ -72,6 +86,10 @@
             </v-col>
             <v-col cols="12">
               <v-text-field v-model="form.note" label="备注（可选）" density="compact" variant="outlined" maxlength="255" />
+            </v-col>
+            <v-col cols="12">
+              <v-switch v-model="form.showOnBoard" color="primary" density="compact" hide-details inset label="展示在前端看板上" />
+              <div class="text-caption text-medium-emphasis mt-1">关闭后仍保留在后台管理中，但不会出现在前端作业板和考试卡片选择里。</div>
             </v-col>
           </v-row>
 
@@ -124,6 +142,31 @@
       </v-card>
     </v-dialog>
 
+    <v-dialog v-model="importDialog" max-width="820" persistent scrollable>
+      <v-card>
+        <v-card-title class="text-subtitle-1">导入考试配置（JSON）</v-card-title>
+        <v-card-text>
+          <v-alert v-if="importError" type="error" variant="tonal" density="compact" class="mb-3">{{ importError }}</v-alert>
+          <input ref="importFileInput" accept=".json,application/json" class="d-none" type="file" @change="onImportFileChange" />
+          <div class="d-flex align-center ga-2 mb-2">
+            <v-btn size="small" variant="outlined" prepend-icon="mdi-file-upload-outline" @click="importFileInput?.click()">选择 .json 文件</v-btn>
+            <span class="text-caption text-medium-emphasis">或直接把 .json 文本粘贴到下方</span>
+          </div>
+          <v-textarea v-model="importJson" label="JSON 文本" :placeholder="importPlaceholder" density="comfortable" variant="outlined" rows="10" />
+          <v-switch v-model="importShowOnBoard" color="primary" density="compact" hide-details inset label="导入后展示在前端看板上（JSON 内 showOnBoard 未指定时生效）" />
+          <v-alert border="start" class="mt-3" density="compact" type="info" variant="tonal">
+            支持考试配置 JSON：examName（考试名称）、message（备注）、room（总考场）、examInfos（name / start / end），也支持管理端格式 title / note / room / showOnBoard / subjects。
+            时间支持 2025/12/20 09:00 或 ISO 格式；科目名称会匹配本班科目，匹配不到时按该名称直接显示。
+          </v-alert>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="importDialog = false">取消</v-btn>
+          <v-btn color="primary" variant="flat" :loading="importing" prepend-icon="mdi-check" @click="submitImport">开始导入</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <ToastBar :toast="toast" />
   </div>
 </template>
@@ -153,6 +196,7 @@ interface FormState {
   title: string
   note: string
   room: string
+  showOnBoard: boolean
   subjects: Row[]
 }
 
@@ -165,7 +209,22 @@ const error = ref('')
 const formError = ref('')
 const dialog = ref(false)
 const deleting = ref<Exam | null>(null)
-const form = reactive<FormState>({ id: '', title: '', note: '', room: '', subjects: [] })
+const form = reactive<FormState>({ id: '', title: '', note: '', room: '', showOnBoard: true, subjects: [] })
+const visibilitySaving = ref('')
+const importDialog = ref(false)
+const importJson = ref('')
+const importError = ref('')
+const importing = ref(false)
+const importShowOnBoard = ref(true)
+const importFileInput = ref<HTMLInputElement | null>(null)
+const importPlaceholder = `{
+  "examName": "2025 学年第一学期期末考试",
+  "message": "请提前 10 分钟到考场",
+  "room": "教学楼一楼",
+  "examInfos": [
+    { "name": "语文", "start": "2025/12/20 09:00", "end": "2025/12/20 11:00" }
+  ]
+}`
 
 const subjectOptions = computed(() => subjects.value.map((s) => ({ title: s.name, value: s.id })))
 
@@ -219,6 +278,7 @@ function openCreate() {
   form.title = ''
   form.note = ''
   form.room = ''
+  form.showOnBoard = true
   form.subjects = [emptyRow()]
   formError.value = ''
   dialog.value = true
@@ -229,6 +289,7 @@ function openEdit(exam: Exam) {
   form.title = exam.title
   form.note = exam.note ?? ''
   form.room = exam.room ?? ''
+  form.showOnBoard = exam.showOnBoard !== false
   form.subjects = exam.subjects.map((s) => ({
     subjectId: s.subjectId ?? null,
     name: s.name ?? '',
@@ -269,6 +330,7 @@ async function submit() {
     title: form.title.trim(),
     note: form.note.trim() || null,
     room: form.room.trim() || null,
+    showOnBoard: form.showOnBoard,
     subjects: form.subjects.map((row) => {
       return {
         subjectId: row.subjectId || null,
@@ -306,8 +368,198 @@ async function toggleStatus(exam: Exam) {
   }
 }
 
+async function toggleShowOnBoard(exam: Exam, value: boolean) {
+  if (visibilitySaving.value) return
+  visibilitySaving.value = exam.id
+  try {
+    await updateExam(props.classId, exam.id, { showOnBoard: value })
+    notify(value ? '已展示在前端看板' : '已从前端看板隐藏')
+    await load()
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : '更新展示状态失败'
+  } finally {
+    visibilitySaving.value = ''
+  }
+}
+
 function requestDelete(exam: Exam) {
   deleting.value = exam
+}
+
+function openImport() {
+  importJson.value = ''
+  importError.value = ''
+  importShowOnBoard.value = true
+  importDialog.value = true
+}
+
+async function onImportFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    importJson.value = await file.text()
+    importError.value = ''
+  } catch {
+    importError.value = '读取文件失败，请重试'
+  } finally {
+    input.value = ''
+  }
+}
+
+function parseTimeValue(value: unknown): Date | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? null : date
+  }
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  if (!text) return null
+  const matched = text.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/)
+  if (matched) {
+    const date = new Date(
+      Number(matched[1]),
+      Number(matched[2]) - 1,
+      Number(matched[3]),
+      Number(matched[4] ?? 0),
+      Number(matched[5] ?? 0),
+      Number(matched[6] ?? 0),
+    )
+    return Number.isNaN(date.getTime()) ? null : date
+  }
+  const date = new Date(text)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function firstString(source: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = source[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
+interface ImportSubject {
+  subjectId: string | null
+  name: string | null
+  startAt: string
+  endAt: string
+  room: string | null
+  note: string | null
+}
+interface ImportExam {
+  title: string
+  note: string | null
+  room: string | null
+  showOnBoard: boolean
+  subjects: ImportSubject[]
+}
+
+function parseImportText(raw: string): ImportExam[] {
+  const text = raw.replace(/^\uFEFF/, '').trim()
+  if (!text) throw new Error('请输入 JSON 文本')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error('JSON 格式错误，请检查后重试')
+  }
+  const list = Array.isArray(parsed) ? parsed : [parsed]
+  if (list.length === 0) throw new Error('JSON 中没有可导入的考试配置')
+  return list.map((entry, index) => {
+    const prefix = list.length > 1 ? `第 ${index + 1} 条：` : ''
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`${prefix}每条考试配置必须是一个 JSON 对象`)
+    }
+    const item = entry as Record<string, unknown>
+    const title = firstString(item, ['examName', 'title', 'examTitle', 'name'])
+    if (!title) throw new Error(`${prefix}缺少考试名称（examName 或 title）`)
+    if (title.length > 64) throw new Error(`${prefix}考试名称不能超过 64 个字符`)
+    const note = firstString(item, ['message', 'note', 'description']) || null
+    if (note && note.length > 255) throw new Error(`${prefix}备注不能超过 255 个字符`)
+    const room = firstString(item, ['room', 'examRoom']) || null
+    if (room && room.length > 64) throw new Error(`${prefix}考场不能超过 64 个字符`)
+
+    const rawSubjects = Array.isArray(item.examInfos)
+      ? item.examInfos
+      : Array.isArray(item.subjects)
+        ? item.subjects
+        : Array.isArray(item.examSubjects)
+          ? item.examSubjects
+          : []
+    if (rawSubjects.length === 0) throw new Error(`${prefix}缺少考试科目（examInfos 或 subjects）`)
+
+    const subjectsParsed = rawSubjects.map((rawRow, rowIndex) => {
+      const rowLabel = `${prefix}第 ${rowIndex + 1} 个科目：`
+      if (!rawRow || typeof rawRow !== 'object' || Array.isArray(rawRow)) {
+        throw new Error(`${rowLabel}内容必须是一个 JSON 对象`)
+      }
+      const row = rawRow as Record<string, unknown>
+      const subjectIdRaw = firstString(row, ['subjectId'])
+      const nameRaw = firstString(row, ['name', 'subjectName', 'subject', 'title'])
+      if (nameRaw.length > 32) throw new Error(`${rowLabel}科目名称不能超过 32 个字符`)
+      const matchedSubject =
+        (subjectIdRaw ? subjects.value.find((subject) => subject.id === subjectIdRaw) : undefined) ??
+        (nameRaw ? subjects.value.find((subject) => subject.name === nameRaw) : undefined)
+      if (!matchedSubject && !nameRaw) throw new Error(`${rowLabel}缺少科目名称`)
+      const start = parseTimeValue(row.startAt ?? row.start ?? row.startTime)
+      if (!start) throw new Error(`${rowLabel}缺少有效的开始时间`)
+      const end = parseTimeValue(row.endAt ?? row.end ?? row.endTime)
+      if (!end) throw new Error(`${rowLabel}缺少有效的结束时间`)
+      if (end.getTime() <= start.getTime()) throw new Error(`${rowLabel}结束时间必须晚于开始时间`)
+      const rowRoom = firstString(row, ['room', 'examRoom']) || null
+      if (rowRoom && rowRoom.length > 64) throw new Error(`${rowLabel}考场不能超过 64 个字符`)
+      const rowNote = firstString(row, ['note']) || null
+      if (rowNote && rowNote.length > 255) throw new Error(`${rowLabel}备注不能超过 255 个字符`)
+      return {
+        subjectId: matchedSubject?.id ?? null,
+        name: matchedSubject ? null : nameRaw,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        room: rowRoom,
+        note: rowNote,
+      }
+    })
+
+    let showOnBoard = importShowOnBoard.value
+    if (typeof item.showOnBoard === 'boolean') showOnBoard = item.showOnBoard
+    else if (typeof item.visibleOnBoard === 'boolean') showOnBoard = item.visibleOnBoard
+
+    return { title, note, room, showOnBoard, subjects: subjectsParsed }
+  })
+}
+
+async function submitImport() {
+  if (importing.value) return
+  importError.value = ''
+  let items: ImportExam[]
+  try {
+    items = parseImportText(importJson.value)
+  } catch (e) {
+    importError.value = e instanceof Error ? e.message : 'JSON 内容无法解析'
+    return
+  }
+  importing.value = true
+  let imported = 0
+  try {
+    for (const [index, item] of items.entries()) {
+      try {
+        await createExam(props.classId, item)
+        imported += 1
+      } catch (e) {
+        const message = e instanceof ApiError ? e.message : '保存失败'
+        throw new Error(items.length > 1 ? `第 ${index + 1} 条导入失败：${message}` : message)
+      }
+    }
+    importDialog.value = false
+    notify('导入成功，共 ' + imported + ' 场考试')
+    await load()
+  } catch (e) {
+    importError.value = e instanceof Error ? e.message : '导入失败'
+    if (imported > 0) await load()
+  } finally {
+    importing.value = false
+  }
 }
 
 async function confirmDelete() {

@@ -872,7 +872,8 @@ const examPickerOpen = ref(false)
 const examDetailOpen = ref(false)
 const examDetailId = ref<string | null>(null)
 /** 看板上的全部考试 = 真正的考试 + 进阶教程临时生成的模拟考试 */
-const allExams = computed<ExamItem[]>(() => [...tutorialDemoExams.value, ...board.exams])
+// 后台关闭了「展示在前端看板」的考试不在看板上出现（缺省视为展示，兼容旧缓存）
+const allExams = computed<ExamItem[]>(() => [...tutorialDemoExams.value, ...board.exams.filter((exam) => exam.showOnBoard !== false)])
 /** 随机点名的学生池 = 真正的花名册 + 进阶教程的演示名单 */
 const pickerStudents = computed<StudentItem[]>(() => [...board.students, ...tutorialDemoStudents.value])
 const examDetail = computed<ExamItem | null>(

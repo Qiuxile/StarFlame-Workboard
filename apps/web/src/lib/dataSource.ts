@@ -621,6 +621,7 @@ function applySnapshotMutation(
         title: String(payload.title ?? ''),
         note: (payload.note as string | null) ?? null,
         status: 'planned',
+        showOnBoard: payload.showOnBoard !== false,
         subjects: [],
       }
       snapshot.exams = [exam, ...snapshot.exams]

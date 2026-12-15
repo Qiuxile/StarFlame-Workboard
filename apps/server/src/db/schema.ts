@@ -199,6 +199,8 @@ export const exams = mysqlTable(
     note: varchar('note', { length: 255 }),
     room: varchar('room', { length: 64 }),
     status: mysqlEnum('status', ['planned', 'finished']).notNull().default('planned'),
+    /** 是否展示在前端作业板的考试区域（后台仍保留管理） */
+    showOnBoard: boolean('show_on_board').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

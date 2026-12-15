@@ -113,6 +113,8 @@ export interface ExamItem {
   title: string
   note: string | null
   status: 'planned' | 'finished'
+  /** 是否展示在前端作业板上；缺省视为展示 */
+  showOnBoard?: boolean
   subjects: ExamSubjectItem[]
 }
 
