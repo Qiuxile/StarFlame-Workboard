@@ -211,7 +211,8 @@ import type { SubjectInfo } from '@starflame/shared'
 import { apiBase, getData } from '@/lib/api'
 import { useBoardStore } from '@/stores/board'
 import { mergeLocalSettings } from '@/lib/settingsWrite'
-import { readBellAutoOffsetConfig, readBellOffsetConfig } from '@/lib/bellOffset'
+import { buildExamBoardUrl } from '@/lib/examBoard'
+import { markExamBoardClosed, markExamBoardOpen } from '@/lib/examLinkage'
 
 export interface ExamInfoRow {
   subjectId: string
@@ -261,7 +262,6 @@ const boardSettings = computed(() =>
 )
 
 const EXAM_BOARD_ORIGIN = 'https://eb.yanhuoyiyou.cn'
-const EXAM_BOARD_URL = EXAM_BOARD_ORIGIN + '/'
 const MSG_BOARD_EXIT = 'starflame-exam-board:exit'
 const MSG_BOARD_REENTER = 'starflame-exam-board:reenter'
 
@@ -271,6 +271,7 @@ let boardFrameFullscreen = false
 
 function closeExamBoardOverlay(): void {
   boardOverlayOpen.value = false
+  markExamBoardClosed()
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
 }
 
@@ -294,6 +295,7 @@ function onBoardMessage(event: MessageEvent): void {
     closeExamBoardOverlay()
   } else if (data.type === MSG_BOARD_REENTER) {
     boardOverlayOpen.value = true
+    markExamBoardOpen()
     void nextTick(() => {
       const frame = boardFrameRef.value
       if (frame && !document.fullscreenElement) {
@@ -317,13 +319,6 @@ onBeforeUnmount(() => {
     void document.exitFullscreen().catch(() => undefined)
   }
 })
-
-function encodeBase64Url(text: string): string {
-  const bytes = new TextEncoder().encode(text)
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
 
 const draft = reactive<ExamConfigDraft>({
   examName: props.modelValue.examName,
@@ -496,15 +491,8 @@ function openExamBoard(): void {
     return
   }
   try {
-    const params = new URLSearchParams()
-    params.set('cfg', encodeBase64Url(JSON.stringify(storageObject.value)))
-    // 作业板的课铃偏移值是服务端已经按天累加后的当前值，考试看板会从起算日再按天累加；
-    // 因此起算日固定为今天，保证打开当天两边显示的偏移量一致（之后两边各自按天累加）。
-    const now = new Date()
-    const pad = (n: number) => String(n).padStart(2, '0')
-    const today = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
-    params.set('base', today)
     boardOverlayOpen.value = true
+    markExamBoardOpen()
     void nextTick(() => {
       const frame = boardFrameRef.value
       if (!frame) return
@@ -514,12 +502,7 @@ function openExamBoard(): void {
       }
       // 设置可能在异步补拉中，取到后再拼地址，避免先带 0 偏移加载一次看板
       void ensureBoardSettings().then((settings) => {
-        const offset = readBellOffsetConfig(settings)
-        const auto = readBellAutoOffsetConfig(settings)
-        params.set('off', String(offset.seconds))
-        params.set('aon', auto.enabled ? '1' : '0')
-        params.set('aoff', String(auto.step))
-        frame.src = EXAM_BOARD_URL + '?' + params.toString() + '#/screen'
+        frame.src = buildExamBoardUrl(storageObject.value, settings)
         success.value = '已打开星焰考试看板'
       })
     })

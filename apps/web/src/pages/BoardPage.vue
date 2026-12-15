@@ -723,6 +723,7 @@ import { applyLiquidGlassSettings } from '@/lib/liquidGlassSettings'
 import { ROUTES, navigate, navigateWithQuery, teacherHomeVisited, type PageName } from '@/lib/nav'
 import { useSessionStore } from '@/stores/session'
 import { useBoardStore } from '@/stores/board'
+import { shouldHideHitokoto } from '@/lib/examLinkage'
 import HomeworkGrid from '@/components/home/HomeworkGrid.vue'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
 import LiquidGlassPill from '@/components/ui/LiquidGlassPill.vue'
@@ -1865,7 +1866,8 @@ const sortedItems = computed<GridItem[]>(() => {
   if (cardVisible(TIME_CARD_KEY, showTimeCardSetting.value)) {
     items.push({ key: 'time-card', name: '时间', type: 'time', order: 9997 })
   }
-  if (cardVisible(HITOKOTO_CARD_KEY, showHitokotoSetting.value)) {
+  // 考试期间（开启「考试中收起一言」时）网格里的一言卡片也一并隐藏，考试结束后自动恢复
+  if (showHitokoto.value) {
     items.push({ key: 'hitokoto-card', name: '一言', type: 'hitokoto', order: 9998 })
   }
 
@@ -2019,7 +2021,10 @@ const wallCards = computed(() => {
 
 const showTime = computed(() => cardVisible(TIME_CARD_KEY, showTimeCardSetting.value))
 const showAttendance = computed(() => cardVisible(ATTENDANCE_CARD_KEY, boolSetting(settings.value, 'display.showAttendance', false)))
-const showHitokoto = computed(() => cardVisible(HITOKOTO_CARD_KEY, showHitokotoSetting.value))
+// 考试期间（「考试看板联动」里开了「考试中收起一言」）自动隐藏一言卡片，考试结束后自动恢复
+const showHitokoto = computed(
+  () => cardVisible(HITOKOTO_CARD_KEY, showHitokotoSetting.value) && !shouldHideHitokoto(),
+)
 
 // ---------- 布局编辑模式 ----------
 /** 编辑模式开关（点底部按钮，或长按任意卡片 3 秒进入） */

@@ -360,6 +360,9 @@
 .mdi-cog-outline::before {
   content: "\F08BB";
 }
+.mdi-comment-off-outline::before {
+  content: "\F15E2";
+}
 .mdi-comment-question-outline::before {
   content: "\F0186";
 }
@@ -725,6 +728,9 @@
 }
 .mdi-plus-circle-outline::before {
   content: "\F0419";
+}
+.mdi-projector-screen-outline::before {
+  content: "\F1724";
 }
 .mdi-radiobox-blank::before {
   content: "\F043D";

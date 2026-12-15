@@ -216,6 +216,9 @@
 .mdi-eyedropper::before {
   content: "\F020A";
 }
+.mdi-file-upload-outline::before {
+  content: "\F0A4E";
+}
 .mdi-fingerprint::before {
   content: "\F0237";
 }
@@ -242,6 +245,9 @@
 }
 .mdi-image-outline::before {
   content: "\F0976";
+}
+.mdi-import::before {
+  content: "\F02FA";
 }
 .mdi-information::before {
   content: "\F02FC";

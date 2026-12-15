@@ -16,6 +16,7 @@ import VersionBadge from '@/components/VersionBadge.vue'
 import UpdateNoticeDialog from '@/components/UpdateNoticeDialog.vue'
 import UpdateProgressDialog from '@/components/UpdateProgressDialog.vue'
 import ToolPopupPage from '@/pages/ToolPopupPage.vue'
+import ExamBoardHost from '@/components/ExamBoardHost.vue'
 import { initDataSource } from '@/lib/dataSource'
 import { initDesktopFloating } from '@/lib/desktopFloating'
 import { initSilentUpdatePreference } from '@/lib/updatePreference'
@@ -155,6 +156,8 @@ export function mountPage(PageComponent: Component, options?: { public?: boolean
               })
             : h(PageComponent),
           ...(!floatingTool && options?.versionBadge ? [h(VersionBadge)] : []),
+          // 考试看板联动：任何页面都挂着，开考前到点自动打开看板、考试中收一言
+          ...(!floatingTool ? [h(ExamBoardHost)] : []),
           h(UpdateNoticeDialog),
           h(UpdateProgressDialog),
         ],

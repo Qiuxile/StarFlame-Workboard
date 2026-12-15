@@ -14,6 +14,8 @@
     <v-alert v-if="error" closable density="comfortable" type="error" variant="tonal" @click:close="error = ''">{{ error }}</v-alert>
     <v-alert v-if="success" closable density="comfortable" type="success" variant="tonal" @click:close="success = ''">{{ success }}</v-alert>
 
+    <exam-linkage-card :model="linkageSettings" @update="onLinkageUpdate" />
+
     <section class="exam-panel" aria-labelledby="exam-config-title" :aria-busy="loading">
       <header class="panel-heading">
         <h2 id="exam-config-title">考试配置</h2>
@@ -128,11 +130,18 @@ import { onMounted, ref } from 'vue'
 import type { ExamItem, SubjectInfo } from '@starflame/shared'
 import { deleteData, getData, patchData, postData } from '@/lib/api'
 import { navigate, type PageName } from '@/lib/nav'
+import {
+  EXAM_LINKAGE_REFRESH_EVENT,
+  examLinkage,
+  mergeExamLinkageSettings,
+  saveExamLinkageSetting,
+} from '@/lib/examLinkage'
 
 function go(page: PageName): void {
   navigate(page)
 }
 import ExamConfigEditor, { type ExamConfigDraft } from '@/components/ExamConfigEditor.vue'
+import ExamLinkageCard from '@/components/settings/ExamLinkageCard.vue'
 import ListSkeleton from '@/components/skeleton/ListSkeleton.vue'
 import FeaturePage from '@/components/FeaturePage.vue'
 
@@ -146,6 +155,8 @@ interface ExamConfig {
 
 const configs = ref<ExamConfig[]>([])
 const subjects = ref<SubjectInfo[]>([])
+/** 联动设置（云端 + 本机覆盖）：自动打开看板、考试中收起一言 */
+const linkageSettings = ref<Record<string, unknown>>({})
 const loading = ref(false)
 const saving = ref(false)
 const deleting = ref(false)
@@ -203,19 +214,32 @@ async function loadConfigs(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
+    const needBootstrap = subjects.value.length === 0 || Object.keys(linkageSettings.value).length === 0
     const [examResult, boardResult] = await Promise.all([
       getData<{ items: ExamItem[] }>('/board/exams'),
-      subjects.value.length > 0
-        ? Promise.resolve({ subjects: subjects.value })
-        : getData<{ subjects: SubjectInfo[] }>('/board/bootstrap'),
+      needBootstrap
+        ? getData<{ subjects: SubjectInfo[]; settings?: Record<string, unknown> }>('/board/bootstrap')
+        : Promise.resolve({ subjects: subjects.value, settings: undefined }),
     ])
     if (subjects.value.length === 0) subjects.value = boardResult.subjects
+    if (boardResult.settings) {
+      const merged = mergeExamLinkageSettings(boardResult.settings)
+      linkageSettings.value = merged
+      examLinkage.settings = merged
+    }
     configs.value = (examResult.items ?? []).map(toConfig)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载失败'
   } finally {
     loading.value = false
   }
+}
+
+/** 联动设置改动：立即写回设置（一体机进云端，其他设备只存本机），并同步给时间轴监视器 */
+function onLinkageUpdate(key: string, value: unknown): void {
+  linkageSettings.value = { ...linkageSettings.value, [key]: value }
+  examLinkage.settings = { ...examLinkage.settings, [key]: value }
+  void saveExamLinkageSetting(key, value)
 }
 
 function createNewConfig(): void {
@@ -267,6 +291,7 @@ async function saveConfig(value: ExamConfigDraft): Promise<void> {
     }
     editDialog.value = false
     await loadConfigs()
+    window.dispatchEvent(new Event(EXAM_LINKAGE_REFRESH_EVENT))
   } catch (e) {
     editorRef.value?.setError(e instanceof Error ? e.message : '保存失败')
   } finally {
@@ -287,6 +312,7 @@ async function doDelete(): Promise<void> {
     editDialog.value = false
     success.value = '配置已删除'
     await loadConfigs()
+    window.dispatchEvent(new Event(EXAM_LINKAGE_REFRESH_EVENT))
   } catch (e) {
     error.value = e instanceof Error ? e.message : '删除失败'
   } finally {
@@ -346,6 +372,7 @@ async function doImport(): Promise<void> {
     importDialog.value = false
     success.value = '导入成功，共 ' + infos.length + ' 堂考试'
     await loadConfigs()
+    window.dispatchEvent(new Event(EXAM_LINKAGE_REFRESH_EVENT))
   } catch (e) {
     importError.value = e instanceof Error ? e.message : '导入失败'
   } finally {
