@@ -69,9 +69,9 @@ watch(sceneFailed, async (bad) => {
     mount()
     return
   }
-  // 偶发拿不到上下文（Firefox 切 GPU 进程后会短暂失败）：换一个新 canvas 再试几次，
-  // 一直失败才真正回退到 SVG
-  if (reason === 'no-webgl' && noWebglRetries < 3) {
+  // 偶发拿不到上下文 / 着色器编译失败（Firefox 切 GPU 进程后会短暂失败）：换一个新 canvas
+  // 再试几次，一直失败才真正回退到 SVG
+  if ((reason === 'no-webgl' || reason === 'shader') && noWebglRetries < 3) {
     noWebglRetries += 1
     sceneStatus.value = 'no-webgl-retry'
     window.setTimeout(async () => {

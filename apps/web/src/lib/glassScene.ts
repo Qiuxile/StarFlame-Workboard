@@ -148,6 +148,7 @@ function compile(g: WebGL2RenderingContext, type: number, source: string): WebGL
   g.shaderSource(s, source)
   g.compileShader(s)
   if (g.getShaderParameter(s, g.COMPILE_STATUS)) return s
+  console.warn('[glass-scene] 着色器编译失败', g.getShaderInfoLog(s))
   return null
 }
 
@@ -173,6 +174,7 @@ function ensureMapTexture(
       if (texture) gl.deleteTexture(texture)
     }
     maps.clear()
+  mapStats.value = { loaded: 0, total: 0, error: false }
   }
   const tex = gl.createTexture()
   maps.set(key, tex)
