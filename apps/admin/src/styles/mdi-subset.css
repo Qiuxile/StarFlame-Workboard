@@ -195,6 +195,9 @@
 .mdi-content-save-all::before {
   content: "\F0194";
 }
+.mdi-delete-forever-outline::before {
+  content: "\F0B89";
+}
 .mdi-delete-outline::before {
   content: "\F09E7";
 }
@@ -210,6 +213,9 @@
 .mdi-email-outline::before {
   content: "\F01F0";
 }
+.mdi-eraser::before {
+  content: "\F01FE";
+}
 .mdi-eye-off-outline::before {
   content: "\F06D1";
 }
@@ -224,6 +230,9 @@
 }
 .mdi-flask-outline::before {
   content: "\F0096";
+}
+.mdi-format-line-spacing::before {
+  content: "\F0278";
 }
 .mdi-format-list-bulleted-square::before {
   content: "\F0DD0";
@@ -345,6 +354,9 @@
 .mdi-radiobox-marked::before {
   content: "\F043E";
 }
+.mdi-redo::before {
+  content: "\F044E";
+}
 .mdi-refresh::before {
   content: "\F0450";
 }
@@ -380,6 +392,9 @@
 }
 .mdi-tune-variant::before {
   content: "\F1542";
+}
+.mdi-undo::before {
+  content: "\F054C";
 }
 .mdi-unfold-more-horizontal::before {
   content: "\F054F";

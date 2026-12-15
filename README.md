@@ -67,16 +67,28 @@ packages/
 
 需要 Node.js >= 20 与 pnpm 12。
 
+先配置环境
+
 ```bash
 pnpm install
 
 # 复制并填写服务端环境变量（数据库、JWT 密钥、七牛等）
 cp apps/server/.env.example apps/server/.env
+```
 
+再运行以下4个命令启动项目
+
+```bash
 pnpm build:shared      # 先构建共享包
-pnpm dev:server        # API，默认 3002
-pnpm dev:web           # 作业看板，默认 3031
-pnpm dev:admin         # 后台管理，默认 3032
+pnpm dev:server        # API，默认 3002(常驻，需要单独的一个shell)
+pnpm dev:web           # 作业看板，默认 3031(常驻，需要单独的一个shell)
+pnpm dev:admin         # 后台管理，默认 3032(常驻，需要单独一个shell)
+```
+
+或者直接运行以下1个命令，自动运行以上4个命令
+
+```bash
+pnpm dev
 ```
 
 数据库使用 MySQL，`pnpm db:generate` / `pnpm db:migrate` / `pnpm db:seed` 分别用于生成迁移、执行迁移与写入初始数据（初始管理员密码由 `SEED_PASSWORD` 环境变量决定）。

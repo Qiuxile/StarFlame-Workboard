@@ -30,3 +30,4 @@ UTDIR/
 # ---- 其它 ----
 *.tsbuildinfo
 .eslintcache
+.vscode/

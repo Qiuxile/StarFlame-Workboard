@@ -502,7 +502,7 @@
     :current-date-string="board.date"
     :is-mobile="isMobile"
     :manual-save-prompt-text="manualSavePromptText"
-    :show-paste-buttons="showPasteButtonsSetting"
+    :show-c-p-buttons="showCPButtonsSetting"
     :show-quick-tools="showQuickToolsSetting"
     :template-data="homeworkTemplate"
     :title="editorTitle"
@@ -1497,8 +1497,8 @@ const showListCardSetting = computed(
 const showQuickToolsSetting = computed(() =>
   boolSetting(settings.value, 'display.showQuickTools', true),
 )
-const showPasteButtonsSetting = computed(() =>
-  boolSetting(settings.value, 'display.showPasteButtons', true),
+const showCPButtonsSetting = computed(() =>
+  boolSetting(settings.value, 'display.showCPButtons', true),
 )
 const dynamicSortSetting = computed(() => boolSetting(settings.value, 'display.dynamicSort', true))
 const cardHoverSetting = computed(() =>

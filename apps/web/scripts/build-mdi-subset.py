@@ -44,6 +44,7 @@ VUETIFY_ICONS = {
     'mdi-play', 'mdi-plus', 'mdi-radiobox-blank', 'mdi-radiobox-marked', 'mdi-star',
     'mdi-star-half-full', 'mdi-star-outline', 'mdi-unfold-more-horizontal',
     'mdi-volume-high', 'mdi-volume-low', 'mdi-volume-medium', 'mdi-volume-variant-off',
+    'mdi-undo', 'mdi-redo', 'mdi-eraser', 'mdi-format-line-spacing', 'mdi-delete-forever-outline'
 }
 
 

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build:shared": "pnpm --filter @starflame/shared build",
+    "dev": "pnpm build:shared && pnpm --parallel --stream --filter @starflame/server --filter @starflame/web --filter @starflame/admin run dev",
     "dev:server": "pnpm --filter @starflame/shared build && pnpm --filter @starflame/server dev",
     "dev:web": "pnpm --filter @starflame/shared build && pnpm --filter @starflame/web dev",
     "dev:admin": "pnpm --filter @starflame/shared build && pnpm --filter @starflame/admin dev",
