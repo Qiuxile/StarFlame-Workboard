@@ -176,7 +176,7 @@ export interface SfDesktopBridge {
   floating?: {
     /** 总开关与菜单项，写入主进程浮动配置并落盘 */
     configure(config: { enabled: boolean; items: string[]; scale?: number }): Promise<boolean>
-    /** 设置页「重置悬浮球位置」：回到默认的右下角、距底边 1/4 屏高 */
+    /** 设置页「重置悬浮球位置」：回到默认的右下角、距整屏最下方 1/8 屏高 */
     resetPosition(): Promise<{ corner: string; x: number; y: number }>
     /** 布置作业菜单要列出的科目清单 */
     setSubjects(subjects: Array<{ id: string; name: string }>): Promise<boolean>

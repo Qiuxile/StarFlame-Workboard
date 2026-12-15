@@ -119,7 +119,7 @@ export function setFloatingScale(scale: number): void {
   persist({ enabled: floatingMenuConfig.value.enabled, items: [...floatingMenuConfig.value.items], scale })
 }
 
-/** 设置页「重置悬浮球位置」：回到默认的右下角、距底边 1/4 屏高 */
+/** 设置页「重置悬浮球位置」：回到默认的右下角、距整屏最下方 1/8 屏高 */
 export async function resetFloatingPosition(): Promise<boolean> {
   const bridge = desktopBridge ?? getDesktopBridge()
   if (!bridge?.floating?.resetPosition) return false

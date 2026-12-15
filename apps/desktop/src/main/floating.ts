@@ -320,10 +320,6 @@ function sanitizeSubjects(list: unknown): FloatingSubject[] {
     .map((item) => ({ id: item.id, name: item.name.slice(0, 24) }))
 }
 
-function primaryArea(): Electron.Rectangle {
-  return screen.getPrimaryDisplay().workArea
-}
-
 function centerOf(winBounds: Electron.Rectangle): { x: number; y: number } {
   return { x: Math.round(winBounds.x + winBounds.width / 2), y: Math.round(winBounds.y + winBounds.height / 2) }
 }
@@ -347,14 +343,16 @@ function clampCenter(center: { x: number; y: number }): { x: number; y: number }
 }
 
 /**
- * 默认位置：屏幕右下角、距底边 1/4 屏高（圆心落在 workArea 高度的 75% 处）。
+ * 默认位置：屏幕右下角、圆心距整屏最下方 1/8 屏高（落在整屏高度的 87.5% 处）。
  * 首次开启或点「重置位置」时回到这里。
  */
 function defaultAnchor(): { x: number; y: number } {
-  const wa = primaryArea()
+  const display = screen.getPrimaryDisplay()
+  const wa = display.workArea
+  const bounds = display.bounds
   return clampCenter({
     x: wa.x + wa.width - (halfCollapsed() + EDGE),
-    y: Math.round(wa.y + wa.height * 0.75),
+    y: Math.round(bounds.y + bounds.height - bounds.height / 8),
   })
 }
 
@@ -627,7 +625,7 @@ function registerIpc(): void {
     applyConfig(config)
     return true
   })
-  // 设置页「重置悬浮球位置」：回到默认的右下角、距底边 1/4 屏高
+  // 设置页「重置悬浮球位置」：回到默认的右下角、距整屏最下方 1/8 屏高
   ipcMain.handle('sf:floating:reset-position', () => {
     anchor = defaultAnchor()
     expanded = false

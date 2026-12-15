@@ -19,7 +19,7 @@
     </v-card-title>
     <v-card-text>
       <p class="text-body-2 text-medium-emphasis mb-3">
-        开启后屏幕边缘常驻一个星焰图标，点一下展开菜单；可拖动，松手自动贴边。默认显示在右下角、距屏幕底部约 1/4 屏高的位置。
+        开启后屏幕边缘常驻一个星焰图标，点一下展开菜单；可拖动，松手自动贴边。默认显示在右下角、距屏幕最下方约 1/8 屏高的位置。
       </p>
 
       <div class="d-flex align-center ga-3 mb-2">

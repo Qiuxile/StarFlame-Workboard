@@ -44,7 +44,7 @@ const api = {
     /** 设置页开关与菜单项：enabled 控制悬浮球是否常驻 */
     configure: (config: { enabled: boolean; items: string[] }) =>
       ipcRenderer.invoke('sf:floating:configure', config) as Promise<boolean>,
-    /** 设置页「重置悬浮球位置」：回到默认的右下角、距底边 1/4 屏高 */
+    /** 设置页「重置悬浮球位置」：回到默认的右下角、距整屏最下方 1/8 屏高 */
     resetPosition: () =>
       ipcRenderer.invoke('sf:floating:reset-position') as Promise<{ corner: string; x: number; y: number }>,
     /** 把科目清单交给主进程，悬浮球的「布置作业」用它列科目 */
