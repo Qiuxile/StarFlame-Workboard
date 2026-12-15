@@ -631,8 +631,11 @@ export function mountScene(el: HTMLCanvasElement): () => void {
   }
   // 新上下文里没有任何纹理：必须清掉上一轮上下文的缓存键， 否则 ensureBackdrop/ensureMapTexture 会以为「已经传过」而跳过上传， 采样空纹理的结果就是整块卡片变黑。
   backdropTexture = null
+  backdropBlurTexture = null
   backdropKey = ''
+  blurKey = ''
   maps.clear()
+  mapStats.value = { loaded: 0, total: 0, error: false }
   if (!buildProgram()) {
     failScene('shader')
     return () => {}
@@ -648,6 +651,33 @@ export function mountScene(el: HTMLCanvasElement): () => void {
     event.preventDefault()
     failScene('context-lost')
     console.warn('[glass-scene] WebGL 上下文丢失，液态玻璃已回退到 SVG 折射')
+  })
+
+  // 上下文被浏览器自动恢复（如切后台回来）时，上一轮的程序/纹理/缓冲全部失效。
+  // 不清缓存键就会「以为已经上传过」而跳过重建，采样空纹理 → 卡片整块变黑。
+  el.addEventListener('webglcontextrestored', () => {
+    if (!gl || gl.isContextLost()) return
+    program = null
+    backdropTexture = null
+    backdropBlurTexture = null
+    backdropKey = ''
+    blurKey = ''
+    maps.clear()
+    mapStats.value = { loaded: 0, total: 0, error: false }
+    canvasHasContent = false
+    if (!buildProgram()) {
+      failScene('shader')
+      return
+    }
+    // 缓冲对象同样失效，重建顶点缓冲
+    const buf = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    sceneStatus.value = 'ok'
+    sceneFailed.value = false
+    markDirty()
   })
 
   // 滚动时立即绘制：等到下一次 rAF 常常已经错过这一帧的合成，看起来就「跟不上」。
@@ -675,6 +705,19 @@ export function mountScene(el: HTMLCanvasElement): () => void {
   const onResize = () => markDirty()
   window.addEventListener('scroll', onScroll, { capture: true, passive: true })
   window.addEventListener('resize', onResize)
+
+  // 切后台回来：上下文可能已被系统丢掉。若丢了，走「丢失→重建」这条路；
+  // 否则至少重绘一帧，避免画布内容停留在后台前的状态（缓存键失效时会重新上传纹理）。
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return
+    if (!gl) return
+    if (gl.isContextLost()) {
+      failScene('context-lost')
+      return
+    }
+    markDirty()
+  }
+  document.addEventListener('visibilitychange', onVisible)
   sceneActive.value = true
   sceneStatus.value = 'ok'
   markDirty()
@@ -682,6 +725,7 @@ export function mountScene(el: HTMLCanvasElement): () => void {
   return () => {
     window.removeEventListener('scroll', onScroll, { capture: true })
     window.removeEventListener('resize', onResize)
+    document.removeEventListener('visibilitychange', onVisible)
     cancelAnimationFrame(frame)
     frame = 0
     // 注意：不要在这里清空 items。
