@@ -3,7 +3,7 @@ import { ERROR_CODE } from '@starflame/shared'
 import { ok } from '../lib/http.js'
 import { rateLimit } from '../middleware/rateLimit.js'
 import { getAirNow, getDailyForecast, getHourlyForecast, getNowWeather } from '../services/weather.js'
-import { lookupCityByCoords, searchCities } from '../services/weatherGeo.js'
+import { lookupCityByCoords, lookupCityByIp, searchCities } from '../services/weatherGeo.js'
 
 const router = Router()
 
@@ -131,6 +131,27 @@ router.get('/lookup-by-coords', lookupLimiter, async (req, res) => {
       return
     }
     res.setHeader('Cache-Control', 'private, max-age=86400')
+    ok(res, city)
+  } catch {
+    res.status(502).json({ code: 50200, message: '定位解析失败，请稍后再试', data: null })
+  }
+})
+
+/**
+ * 来源 IP → 城市（和风 GeoAPI 代理），供桌面端自动定位使用。
+ * Electron 内置窗口没有可用的浏览器定位服务（navigator.geolocation 必然超时），
+ * 改为由服务端按请求来源 IP 反查；req.ip 在 trust proxy=1 下取的是
+ * 代理追加的真实来源地址，客户端自己伪造的 X-Forwarded-For 前缀不会被采用。
+ */
+router.get('/lookup-by-ip', lookupLimiter, async (req, res) => {
+  const raw = req.ip || req.socket.remoteAddress || ''
+  try {
+    const city = await lookupCityByIp(raw)
+    if (!city) {
+      res.status(404).json({ code: 40400, message: '未能根据网络位置匹配城市', data: null })
+      return
+    }
+    res.setHeader('Cache-Control', 'private, max-age=3600')
     ok(res, city)
   } catch {
     res.status(502).json({ code: 50200, message: '定位解析失败，请稍后再试', data: null })

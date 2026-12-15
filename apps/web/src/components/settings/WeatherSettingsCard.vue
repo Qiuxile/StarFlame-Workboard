@@ -71,7 +71,7 @@
 
     <template #actions>
       <span class="text-caption text-medium-emphasis">
-        「恢复自动定位」会清除手动选择并重新请求浏览器定位。
+        「恢复自动定位」会清除手动选择并按当前网络重新定位。
       </span>
     </template>
   </settings-card>

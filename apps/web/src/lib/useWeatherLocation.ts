@@ -1,5 +1,6 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { getDataExternal } from './api'
+import { desktopBridge } from './platform/desktop'
 import {
   DEFAULT_WEATHER_LOCATION,
   WEATHER_LOCATION_EVENT,
@@ -38,7 +39,8 @@ interface UseWeatherLocation {
 /**
  * 天气地区的唯一数据源：
  * ① localStorage 里有合法配置就直接用（手动选择优先，不再打扰定位）；
- * ② 没有则用浏览器定位换经纬度，再由后端 /weather/lookup-by-coords 换回和风城市 ID；
+ * ② 没有则自动定位：Web 端用浏览器定位换经纬度，再由后端 /weather/lookup-by-coords 换回和风城市 ID；
+ *    桌面端（Electron）没有可用的浏览器定位服务，改用后端 /weather/lookup-by-ip 按网络来源 IP 反查；
  * ③ 定位被拒绝 / 超时 / 页面不是 HTTPS 时，回退默认城市并给出可读提示。
  */
 export function useWeatherLocation(): UseWeatherLocation {
@@ -53,7 +55,7 @@ export function useWeatherLocation(): UseWeatherLocation {
   /** 把「已保存的地区」落到当前实例：来源标记、提示文案一起对齐 */
   function applySaved(saved: WeatherLocation): WeatherLocation {
     location.value = saved
-    source.value = 'saved'
+    source.value = saved.auto ? 'geo' : 'saved'
     denied.value = false
     hintText.value = ''
     return saved
@@ -69,10 +71,37 @@ export function useWeatherLocation(): UseWeatherLocation {
     return DEFAULT_WEATHER_LOCATION
   }
 
+  /** 定位结果落地：定位期间用户若已手动选过地区，以用户选择为准 */
+  function acceptFound(found: WeatherLocation): WeatherLocation {
+    const picked = readWeatherLocation()
+    if (picked) return applySaved(picked)
+    const auto: WeatherLocation = { ...found, auto: true }
+    writeWeatherLocation(auto)
+    location.value = auto
+    source.value = 'geo'
+    denied.value = false
+    hintText.value = ''
+    return auto
+  }
+
   async function locate(): Promise<WeatherLocation> {
     locating.value = true
     hintText.value = ''
     try {
+      // 桌面端：Chromium 定位服务在 Electron 内置页里不可用（无系统定位通道，调用必超时），
+      // 跳过浏览器定位，直接让后端按出口 IP 反查城市
+      if (desktopBridge) {
+        try {
+          const found = await getDataExternal<WeatherLocation>('/weather/lookup-by-ip')
+          if (!found || !/^\d{5,10}$/.test(found.id)) {
+            return fallback('未能获取定位，已为您展示默认地区。')
+          }
+          return acceptFound(found)
+        } catch {
+          return fallback('未能获取定位，已为您展示默认地区。')
+        }
+      }
+
       if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
         return fallback('当前设备不支持定位，已为您展示默认地区。')
       }
@@ -97,16 +126,7 @@ export function useWeatherLocation(): UseWeatherLocation {
         return fallback('未能获取定位，已为您展示默认地区。')
       }
 
-      // 定位最长要等 10 秒，这期间用户手动选过地区就以用户选择为准，不覆盖
-      const picked = readWeatherLocation()
-      if (picked) return applySaved(picked)
-
-      writeWeatherLocation(found)
-      location.value = found
-      source.value = 'geo'
-      denied.value = false
-      hintText.value = ''
-      return found
+      return acceptFound(found)
     } catch (error) {
       // GeolocationPositionError.code === 1 表示用户拒绝授权
       const code = (error as { code?: number })?.code
@@ -126,8 +146,10 @@ export function useWeatherLocation(): UseWeatherLocation {
   }
 
   function setLocation(next: WeatherLocation): void {
-    writeWeatherLocation(next)
-    location.value = next
+    // 手动选择不带 auto 标记，来源标签与下次启动读回来的标签保持一致
+    const manual: WeatherLocation = { id: next.id, name: next.name, adm1: next.adm1, adm2: next.adm2 }
+    writeWeatherLocation(manual)
+    location.value = manual
     source.value = 'saved'
     denied.value = false
     hintText.value = ''
@@ -148,7 +170,7 @@ export function useWeatherLocation(): UseWeatherLocation {
     if (!saved) return null
     if (saved.id === location.value.id) {
       // id 没变也补一下来源标记，避免「明明保存过却显示默认地区」
-      source.value = 'saved'
+      source.value = saved.auto ? 'geo' : 'saved'
       return saved
     }
     return applySaved(saved)

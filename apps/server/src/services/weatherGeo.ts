@@ -1,5 +1,6 @@
 import { env } from '../env.js'
 import { logger } from '../logger.js'
+import { isIP } from 'node:net'
 
 /** 对外暴露的城市（和风 GeoAPI 的子集） */
 export interface CityLocation {
@@ -33,9 +34,12 @@ const REQUEST_TIMEOUT_MS = 8000
 const SEARCH_TTL_MS = 10 * 60 * 1000
 /** 经纬度 → 城市 ID 的映射基本不会变，缓存 24 小时，避免反复定位刷额度 */
 const COORD_TTL_MS = 24 * 60 * 60 * 1000
+/** 出口 IP → 城市：家庭宽带/校园网出口一般较固定，移动网络会换出口，缓存 6 小时 */
+const IP_TTL_MS = 6 * 60 * 60 * 1000
 
 const searchCache = new Map<string, { at: number; data: CityLocation[] }>()
 const coordCache = new Map<string, { at: number; data: CityLocation | null }>()
+const ipCache = new Map<string, { at: number; data: CityLocation | null }>()
 /** 同一参数的并发请求合并成一次上游调用 */
 const inflight = new Map<string, Promise<unknown>>()
 
@@ -108,6 +112,68 @@ export async function lookupCityByCoords(lon: number, lat: number): Promise<City
   })()
 
   inflight.set('coord:' + cacheKey, task)
+  return task
+}
+
+/** 规整各种来源的 IP 写法（IPv4 映射、带端口、方括号）；不合法返回 null */
+function normalizeIp(raw: string): string | null {
+  let value = raw.trim()
+  if (!value) return null
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(value)
+  if (bracketed) value = bracketed[1]!
+  const v4WithPort = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(value)
+  if (v4WithPort) value = v4WithPort[1]!
+  if (value.startsWith('::ffff:')) value = value.slice(7)
+  return isIP(value) === 0 ? null : value
+}
+
+/** 只把公网地址交给上游；内网/回环/链路本地等直接判定无法定位 */
+function isPublicIp(ip: string): boolean {
+  if (isIP(ip) === 4) {
+    const [a, b] = ip.split('.').map(Number) as [number, number]
+    if (a === 0 || a === 10 || a === 127) return false
+    if (a === 169 && b === 254) return false
+    if (a === 172 && b >= 16 && b <= 31) return false
+    if (a === 192 && b === 168) return false
+    if (a === 100 && b >= 64 && b <= 127) return false
+    if (a >= 224) return false
+    return true
+  }
+  // IPv6 只接受全球单播 2000::/3，其余（::1、fc/fd、fe80 等）视为内网
+  return /^[23][0-9a-f]{3}:/i.test(ip)
+}
+
+/**
+ * IP 反查城市：桌面端（Electron）没有可用的浏览器定位服务，
+ * 由服务端拿请求来源 IP 走和风 GeoAPI 反查，结果与经纬度反查一致。
+ */
+export async function lookupCityByIp(rawIp: string): Promise<CityLocation | null> {
+  const ip = normalizeIp(rawIp)
+  if (!ip || !isPublicIp(ip)) return null
+
+  const now = Date.now()
+  const hit = ipCache.get(ip)
+  if (hit && now - hit.at < IP_TTL_MS) return hit.data
+
+  const running = inflight.get('ip:' + ip) as Promise<CityLocation | null> | undefined
+  if (running) return running
+
+  const task = (async () => {
+    try {
+      const list = await requestCity({ location: ip })
+      const data = list[0] ?? null
+      ipCache.set(ip, { at: Date.now(), data })
+      return data
+    } catch (error) {
+      // 反查失败不致命：调用方会回退默认城市；有旧缓存时优先用旧缓存
+      logger.warn({ err: error }, '[weather] GeoAPI IP 反查失败')
+      return hit?.data ?? null
+    } finally {
+      inflight.delete('ip:' + ip)
+    }
+  })()
+
+  inflight.set('ip:' + ip, task)
   return task
 }
 

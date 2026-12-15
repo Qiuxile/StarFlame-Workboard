@@ -8,6 +8,8 @@ export interface WeatherLocation {
   adm1: string
   /** 二级行政区，如 广州 */
   adm2: string
+  /** 是否由自动定位得到（仅本机存储用来恢复「自动定位 / 手动选择」标签，不提交给后端） */
+  auto?: boolean
 }
 
 /** localStorage 键：设置页保存后，看板天气与设置页共用同一份 */
@@ -39,12 +41,14 @@ export function readWeatherLocation(): WeatherLocation | null {
     const parsed = JSON.parse(raw) as Partial<WeatherLocation> | null
     const id = clean(parsed?.id, 10)
     if (!parsed || typeof parsed !== 'object' || !/^\d{5,10}$/.test(id)) return null
-    return {
+    const location: WeatherLocation = {
       id,
       name: clean(parsed.name),
       adm1: clean(parsed.adm1),
       adm2: clean(parsed.adm2),
     }
+    if (parsed.auto === true) location.auto = true
+    return location
   } catch {
     return null
   }
