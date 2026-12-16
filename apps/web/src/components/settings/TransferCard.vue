@@ -84,6 +84,7 @@ import { useSessionStore } from '@/stores/session'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import { markSettingsDirty } from '@/lib/settingsDirty'
 import { getDef } from '@/lib/settingDefs'
+import { migrateLegacySettings } from '@/lib/settingsCompat'
 import { saveSettingsPatch, mergeLocalSettings } from '@/lib/settingsWrite'
 
 /** 备份文件格式标识与版本 */
@@ -150,7 +151,10 @@ function notify(text: string, color = 'success'): void {
 
 function pick<T extends Record<string, unknown>>(source: T): Record<string, unknown> {
   const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(source ?? {})) {
+  // 旧版本备份 / 旧设备里可能还是旧键，导入导出前统一换算成当前键
+  const settings = { ...(source ?? {}) }
+  migrateLegacySettings(settings)
+  for (const [key, value] of Object.entries(settings)) {
     // 只排除「每台设备各自生效」的项（主题、背景图等）：它们进备份没有意义
     if (LOCAL_ONLY_KEYS.includes(key) || getDef(key)?.local) continue
     out[key] = value

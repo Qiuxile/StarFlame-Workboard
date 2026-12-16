@@ -564,6 +564,7 @@ const group = {
     'display.showExamScheduleButton',
     'display.showListCard', 'display.showAttendance', 'display.forceDesktopMode',
     'display.lateStudentsArePresent', 'display.showThemeIntroCard', 'pwa.hideInstallCard',
+    'font.size',
   ],
   timeSync: ['timeSync.source', 'timeSync.customHost', 'timeSync.intervalMin'],
   notification: ['notification.singleSound', 'notification.urgentSound'],

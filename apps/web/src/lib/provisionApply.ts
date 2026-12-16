@@ -1,5 +1,6 @@
 import { patchData } from './api'
 import { isLocalSettingKey, writeLocalSetting } from './localSettings'
+import { migrateLegacySettings } from './settingsCompat'
 import { settingsCloudSyncEnabled } from './settingsScope'
 
 /**
@@ -9,8 +10,10 @@ import { settingsCloudSyncEnabled } from './settingsScope'
  * 只读设备（家长 / 学生 / 游客）不落云端，避免每台只读设备都去改一遍班级设置。
  */
 export async function applyProvisionSettings(snapshot: Record<string, unknown>): Promise<boolean> {
+  const normalized = { ...snapshot }
+  migrateLegacySettings(normalized)
   const payload: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(snapshot)) {
+  for (const [key, value] of Object.entries(normalized)) {
     if (value === undefined) continue
     // 作业模板体积大且不适合从链接带入
     if (key === 'homeworkTemplate') continue

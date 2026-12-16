@@ -141,14 +141,27 @@ export function randomExcludeAbsentSetting(settings: SettingsMap): boolean {
  */
 export function migrateLegacySettings(settings: SettingsMap): boolean {
   let changed = false
+  const assign = (key: string, value: unknown): void => {
+    if (isMeaningful(settings[key]) || !isMeaningful(value)) return
+    settings[key] = value
+    changed = true
+  }
   for (const [key, legacyKeys] of Object.entries(LEGACY_FALLBACK)) {
-    if (isMeaningful(settings[key])) continue
     for (const legacy of legacyKeys) {
-      if (!isMeaningful(settings[legacy])) continue
-      settings[key] = settings[legacy]
-      changed = true
-      break
+      assign(key, settings[legacy])
+      if (isMeaningful(settings[key])) break
     }
+  }
+  // 不能直接搬值的旧键：按新键的单位/类型换算
+  // 字号：旧 fontScale 是相对 28px 的倍数
+  const fontScale = toNumber(settings.fontScale)
+  if (fontScale !== undefined && fontScale > 0) {
+    assign('font.size', Math.round(fontScale * 28))
+  }
+  // 随机点名模式：旧 randomNameMode 是布尔值（true=姓名，false=学号）
+  const randomNameMode = toBoolean(settings.randomNameMode)
+  if (randomNameMode !== undefined) {
+    assign('randomPicker.mode', randomNameMode ? 'name' : 'number')
   }
   return changed
 }

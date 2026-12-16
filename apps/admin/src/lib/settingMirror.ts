@@ -34,17 +34,28 @@ const text = (key: string, title: string, def = '', hint = ''): MirrorField => (
 const json = (key: string, title: string, def: unknown, hint = ''): MirrorField => ({ key, title, hint, type: 'json', default: def })
 const select = (key: string, title: string, def: string, options: MirrorOption[], hint = ''): MirrorField => ({ key, title, hint, type: 'select', default: def, options })
 
-/** 已改名的设置键：后台回填时新键不存在就回退旧键 */
-const LEGACY_KEY_ALIASES: Record<string, string> = {
-  'display.showCPButtons': 'display.showPasteButtons',
+/** 已改名 / 改单位的旧设置键：新键不存在时按旧键换算回填 */
+const LEGACY_FIELD_READERS: Record<string, (settings: Record<string, unknown>) => unknown> = {
+  'display.showCPButtons': (settings) => settings['display.showPasteButtons'],
+  // 旧 fontScale 是相对 28px 的倍数
+  'font.size': (settings) => {
+    const scale = Number(settings.fontScale)
+    return Number.isFinite(scale) && scale > 0 ? Math.round(scale * 28) : undefined
+  },
+  // 旧 randomNameMode 是布尔值（true=姓名，false=学号）
+  'randomPicker.mode': (settings) => {
+    if (settings.randomNameMode === true) return 'name'
+    if (settings.randomNameMode === false) return 'number'
+    return undefined
+  },
 }
 
 /** 读取后台表单回填值：新键 -> 旧键 -> 默认值 */
 export function readMirrorValue(settings: Record<string, unknown>, field: MirrorField): unknown {
   const direct = settings[field.key]
   if (direct !== undefined) return direct
-  const legacy = LEGACY_KEY_ALIASES[field.key]
-  if (legacy && settings[legacy] !== undefined) return settings[legacy]
+  const legacy = LEGACY_FIELD_READERS[field.key]?.(settings)
+  if (legacy !== undefined) return legacy
   return field.default
 }
 
