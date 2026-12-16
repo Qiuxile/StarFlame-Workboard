@@ -17,6 +17,8 @@
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
     />
+    <div v-if="readOnly" class="whiteboard-readonly">当前为只读模式</div>
+
     <div v-if="!started && !disabled" class="whiteboard-start">
       <button class="wb-start-btn" type="button" @click="started = true">
         <v-icon icon="mdi-pencil" size="16" />
@@ -80,7 +82,10 @@ import {
 } from '@/lib/whiteboardStore'
 import { strokesToSvg } from '@/lib/whiteboardSvg'
 
-const props = withDefaults(defineProps<{ cardKey: string; disabled?: boolean }>(), { disabled: false })
+const props = withDefaults(defineProps<{ cardKey: string; disabled?: boolean; readOnly?: boolean }>(), {
+  disabled: false,
+  readOnly: false,
+})
 
 /** 线宽按卡片短边比例存，缩放后观感一致 */
 const THIN = 0.004
@@ -527,6 +532,20 @@ onBeforeUnmount(() => {
 
 .whiteboard--eraser .whiteboard-canvas {
   cursor: cell;
+}
+
+.whiteboard-readonly {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: inherit;
+  opacity: 0.75;
+  background: rgba(127, 127, 127, 0.2);
+  pointer-events: none;
 }
 
 .whiteboard-warn {

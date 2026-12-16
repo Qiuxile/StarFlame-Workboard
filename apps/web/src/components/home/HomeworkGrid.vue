@@ -76,7 +76,7 @@
 
         <v-card v-else-if="item.type === 'whiteboard'" border class="grid-item-inner" rounded="xl">
           <LiquidGlass />
-          <whiteboard-card :card-key="item.key" :disabled="editMode || isReadOnly" />
+          <whiteboard-card :card-key="item.key" :disabled="editMode || isReadOnly" :read-only="isReadOnly" />
         </v-card>
 
         <div v-else-if="item.type === 'exam' && examOf(item)" class="grid-item-inner">
