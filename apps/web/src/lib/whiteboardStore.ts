@@ -37,6 +37,21 @@ export interface WhiteboardDoc {
   updatedAt: number
 }
 
+/** 撤销 / 重做栈里的一步操作（本机保存，不参与云端合并） */
+export interface HistoryItem {
+  index: number
+  stroke: Stroke
+}
+
+export type WhiteboardAction =
+  | { type: 'add'; stroke: Stroke }
+  | { type: 'erase'; items: HistoryItem[] }
+  | { type: 'clear'; strokes: Stroke[]; deleted: string[]; generation: number }
+
+/** 撤销栈上限：条数与序列化大小双限制 */
+export const MAX_HISTORY = 50
+export const MAX_HISTORY_BYTES = 256 * 1024
+
 /** 单卡上限：超出后丢弃最早的笔画，避免无限增长 */
 export const MAX_STROKES = 500
 /** 单笔上限：超出后不再追加点 */
@@ -115,6 +130,81 @@ export async function saveWhiteboard(key: string, doc: WhiteboardDoc): Promise<b
       tx.onabort = () => resolve(false)
     } catch {
       resolve(false)
+    }
+  })
+}
+
+export function trimHistory(actions: WhiteboardAction[]): WhiteboardAction[] {
+  let list = actions.length > MAX_HISTORY ? actions.slice(actions.length - MAX_HISTORY) : actions
+  const size = (): number => {
+    try {
+      return JSON.stringify(list).length
+    } catch {
+      return Number.MAX_SAFE_INTEGER
+    }
+  }
+  while (list.length > 0 && size() > MAX_HISTORY_BYTES) list = list.slice(1)
+  return list
+}
+
+export function sanitizeHistory(value: unknown): WhiteboardAction[] {
+  if (!Array.isArray(value)) return []
+  const out: WhiteboardAction[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Partial<WhiteboardAction> & Record<string, unknown>
+    if (item.type === 'add') {
+      const strokes = sanitizeStrokes([item.stroke])
+      if (strokes[0]) out.push({ type: 'add', stroke: strokes[0] })
+    } else if (item.type === 'erase' && Array.isArray(item.items)) {
+      const items: HistoryItem[] = []
+      for (const it of item.items) {
+        if (!it || typeof it !== 'object') continue
+        const entry = it as Partial<HistoryItem>
+        const strokes = sanitizeStrokes([entry.stroke])
+        if (!strokes[0]) continue
+        items.push({ index: typeof entry.index === 'number' && entry.index >= 0 ? Math.floor(entry.index) : 0, stroke: strokes[0] })
+      }
+      if (items.length) out.push({ type: 'erase', items })
+    } else if (item.type === 'clear') {
+      out.push({
+        type: 'clear',
+        strokes: sanitizeStrokes(item.strokes),
+        deleted: Array.isArray(item.deleted) ? item.deleted.filter((id): id is string => typeof id === 'string') : [],
+        generation: typeof item.generation === 'number' && item.generation >= 0 ? Math.floor(item.generation) : 0,
+      })
+    }
+  }
+  return trimHistory(out)
+}
+
+export async function loadHistory(key: string): Promise<WhiteboardAction[]> {
+  const db = await openDb()
+  if (!db) return []
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE, 'readonly')
+      const request = tx.objectStore(STORE).get(key + ':history')
+      request.onsuccess = () => resolve(sanitizeHistory(request.result))
+      request.onerror = () => resolve([])
+    } catch {
+      resolve([])
+    }
+  })
+}
+
+export async function saveHistory(key: string, actions: WhiteboardAction[]): Promise<void> {
+  const db = await openDb()
+  if (!db) return
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE, 'readwrite')
+      tx.objectStore(STORE).put(trimHistory(actions), key + ':history')
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+      tx.onabort = () => resolve()
+    } catch {
+      resolve()
     }
   })
 }

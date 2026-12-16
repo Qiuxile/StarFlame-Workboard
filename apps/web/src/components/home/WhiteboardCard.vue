@@ -72,12 +72,16 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import {
   MAX_POINTS_PER_STROKE,
   emptyDoc,
+  loadHistory,
   loadWhiteboard,
   newStrokeId,
+  saveHistory,
   saveWhiteboard,
   trimDoc,
+  trimHistory,
   type Stroke,
   type StrokePoint,
+  type WhiteboardAction,
   type WhiteboardDoc,
 } from '@/lib/whiteboardStore'
 import { strokesToSvg } from '@/lib/whiteboardSvg'
@@ -123,7 +127,8 @@ function themeInk(): string {
  * - revision 每次保存 +1，为后续云端同步（乐观锁 / 合并）留好字段
  */
 let doc: WhiteboardDoc = emptyDoc()
-let actions: Action[] = []
+/** 撤销栈：与文档一起本机保存，刷新后仍能撤销 */
+let actions: WhiteboardAction[] = []
 let drawing: Stroke | null = null
 let erasing = false
 /** 当前这次手势的 pointerId：多指时只认第一根手指 */
@@ -132,11 +137,6 @@ let erased: Array<{ index: number; stroke: Stroke }> = []
 let dirty = false
 let ro: ResizeObserver | null = null
 const ctx = shallowRef<CanvasRenderingContext2D | null>(null)
-
-type Action =
-  | { type: 'add'; stroke: Stroke }
-  | { type: 'erase'; items: Array<{ index: number; stroke: Stroke }> }
-  | { type: 'clear'; strokes: Stroke[]; deleted: string[]; generation: number }
 
 const widthPxPreview = computed(() => (widthRatio.value === THIN ? 4 : 7))
 
@@ -295,6 +295,12 @@ function eraseAt(point: StrokePoint): void {
   }
 }
 
+function persistHistory(): void {
+  actions = trimHistory(actions)
+  canUndo.value = actions.length > 0
+  void saveHistory(props.cardKey, actions)
+}
+
 /** 写盘：revision +1，记录更新时间；失败时提示用户 */
 async function persist(): Promise<void> {
   if (!dirty) return
@@ -362,15 +368,15 @@ function onPointerUp(event?: PointerEvent): void {
     doc = trimDoc(doc)
     drawing = null
     dirty = true
-    canUndo.value = true
+    persistHistory()
     strokeCount.value = doc.strokes.length
     void persist()
   }
   if (erasing) {
     if (erased.length) {
       actions.push({ type: 'erase', items: erased })
-      canUndo.value = true
       dirty = true
+      persistHistory()
       void persist()
     }
     erased = []
@@ -411,7 +417,7 @@ function undo(): void {
     doc = { ...doc, generation: action.generation, strokes: action.strokes, deleted: action.deleted }
   }
   dirty = true
-  canUndo.value = actions.length > 0
+  persistHistory()
   strokeCount.value = doc.strokes.length
   redraw()
   void persist()
@@ -420,6 +426,7 @@ function undo(): void {
 function clearAll(): void {
   if (!doc.strokes.length) return
   actions.push({ type: 'clear', strokes: [...doc.strokes], deleted: [...doc.deleted], generation: doc.generation })
+  persistHistory()
   // 清空 = 新代数：旧代数的笔画不再保留（也防止旧设备离线数据被静默合并回来）
   doc = { ...doc, generation: doc.generation + 1, strokes: [], deleted: [] }
   strokeCount.value = 0
@@ -478,8 +485,8 @@ watch(() => props.disabled, (disabled) => {
 watch(() => props.cardKey, async (key) => {
   await persist()
   doc = await loadWhiteboard(key)
-  actions = []
-  canUndo.value = false
+  actions = await loadHistory(key)
+  canUndo.value = actions.length > 0
   strokeCount.value = doc.strokes.length
   redraw()
 })
@@ -489,6 +496,8 @@ onMounted(async () => {
   window.addEventListener('blur', cancelDrawing)
   resizeCanvas()
   doc = await loadWhiteboard(props.cardKey)
+  actions = await loadHistory(props.cardKey)
+  canUndo.value = actions.length > 0
   strokeCount.value = doc.strokes.length
   redraw()
   ro = new ResizeObserver(() => resizeCanvas())
