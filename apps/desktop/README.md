@@ -124,7 +124,14 @@ node apps/desktop/scripts/pack.mjs win10-x64
 # download/update/win10-x64/（linux-x64 同理：AppImage + latest-linux.yml）
 ```
 
-客户端只有一条更新源（七牛），没有节点切换；CDN 与 GitHub 之外，Gitee 的发行版附件也要**同批上传**：
+客户端只有一条更新源（七牛），没有节点切换。下载安装包时走**分片并行下载**（`src/main/updateDownloader.ts`）：
+把整包切成 4MB 小块，最多 6 条独立 TCP 连接并行 Range 请求（不走 Chromium HTTP/2 多路复用，
+避免多片挤在同一条连接上），下载完成后按清单 sha512 整体校验，再以 `/S --force-run --updated`
+静默启动安装包；服务端不支持 Range、大小与校验信息缺失、临时目录空间不足（< 1.2 倍包体）
+或任何一步失败，都会自动回退到 electron-updater 的标准单连接下载。Linux AppImage 仍走标准下载。
+`SF_UPDATE_PARALLEL=0` 可强制关闭并行下载用于排查。
+
+CDN 与 GitHub 之外，Gitee 的发行版附件也要**同批上传**：
 三通道的安装包 `.exe`、统一引导安装器 `StarflameWorkboard-Setup-<version>-<versionCode>.exe`；
 **GitHub Release 还必须一并上传三通道便携版 `.zip`**，不能让便携版只在 CDN 提供。
 Release 说明的安装包表同时列出便携版下载。

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -9,6 +10,7 @@ import { resetUpdatePopupDismissal, showUpdatePopup } from './updatePopup'
 import { readJson, writeJson } from './store'
 import { setQuitting } from './appState'
 import { updateFeedUrl } from './updateFeed'
+import { downloadParallel, updateCachePath, warmUpUpdateUrl } from './updateDownloader'
 import {
   evaluateUpdateWindow,
   setUpdateScheduleChangeListener,
@@ -165,6 +167,10 @@ let installStarted = false
 let immediateUpdate = false
 let retries = 0
 let currentPercent = -1
+
+/** 并行下载好的安装包：有值时安装阶段直接运行它，不再走 electron-updater 的临时文件 */
+let pendingInstaller: { path: string; version: string } | null = null
+let downloadCancel: AbortController | null = null
 
 let logPath = ''
 
@@ -362,8 +368,102 @@ function onDownloadFailure(message: string): void {
   downloadFailureHandled = true
   downloading = false
   disarmStallTimer()
+  // 取消还在进行的并行下载，避免它在错误提示后继续占带宽
+  downloadCancel?.abort()
+  downloadCancel = null
   push({ state: 'error', message })
   scheduleRetry()
+}
+
+/**
+ * 拿当前更新信息里的 Windows 安装包地址与校验信息。
+ * 只有检查成功后 electron-updater 才有 updateInfoAndProvider；拿不到就回退标准下载。
+ */
+function resolveInstallerTarget(): { url: string; fileName: string; total: number; sha512?: string; version: string } | null {
+  if (process.platform !== 'win32') return null
+  if (process.env.SF_UPDATE_PARALLEL === '0') return null
+  const holder = autoUpdater as unknown as {
+    updateInfoAndProvider?: {
+      info: UpdateInfo
+      provider: { resolveFiles?: (info: UpdateInfo) => Array<{ url: URL; info: { size?: number; sha512?: string } }> }
+    } | null
+  }
+  const snapshot = holder.updateInfoAndProvider
+  if (!snapshot?.info || typeof snapshot.provider?.resolveFiles !== 'function') return null
+  try {
+    const files = snapshot.provider.resolveFiles(snapshot.info)
+    const exe = files.find((f) => f.url.pathname.toLowerCase().endsWith('.exe'))
+    if (!exe) return null
+    const fileName = exe.url.pathname.split('/').pop() || `StarflameWorkboard-${snapshot.info.version}.exe`
+    const total = Number(exe.info?.size ?? 0)
+    return {
+      url: exe.url.toString(),
+      fileName,
+      total,
+      sha512: typeof exe.info?.sha512 === 'string' ? exe.info.sha512 : undefined,
+      version: snapshot.info.version,
+    }
+  } catch {
+    return null
+  }
+}
+
+/** 发现新版本后提前和 CDN 握手，让真正下载时少付一次建连时间 */
+function warmUpFeed(): void {
+  const target = resolveInstallerTarget()
+  if (target) warmUpUpdateUrl(target.url)
+}
+
+/**
+ * 优先走并行下载（Windows 安装包）：成功则直接进入安装流程并返回 true。
+ * 任何异常都只记日志并返回 false，让调用方回退到 electron-updater 的标准下载。
+ */
+async function tryParallelDownload(): Promise<boolean> {
+  const target = resolveInstallerTarget()
+  if (!target) return false
+  const destination = updateCachePath(target.fileName)
+  // 临时目录空间不够就别再照样下一个 100MB 的包，交给 electron-updater 自己的流程处理
+  try {
+    const info = await statfs(dirname(destination))
+    const freeBytes = Number(info.bavail) * Number(info.bsize)
+    if (freeBytes < target.total * 1.2) {
+      log('warn', `临时目录剩余 ${Math.round(freeBytes / 1048576)}MB，不足以并行下载 ${target.fileName}`)
+      return false
+    }
+  } catch {
+    // 拿不到分区信息就继续下载
+  }
+  downloadCancel = new AbortController()
+  const startedAt = Date.now()
+  try {
+    log('info', `开始并行下载 ${target.fileName}（${Math.round(target.total / 1048576)}MB）`)
+    const file = await downloadParallel({
+      url: target.url,
+      destination,
+      total: target.total,
+      sha512: target.sha512,
+      signal: downloadCancel.signal,
+      onProgress: (percent) => {
+        currentPercent = percent
+        armStallTimer()
+        push({ state: 'downloading', percent })
+      },
+    })
+    const seconds = Math.max(0.1, (Date.now() - startedAt) / 1000)
+    log('info', `并行下载完成，用时 ${seconds.toFixed(1)}s，均速 ${Math.round(target.total / 1048576 / seconds)}MB/s`)
+    pendingInstaller = { path: file, version: target.version }
+    retries = 0
+    downloadFailureHandled = false
+    push({ state: 'downloaded', version: target.version })
+    scheduleInstall(target.version, immediateUpdate, immediateUpdate)
+    immediateUpdate = false
+    return true
+  } catch (err) {
+    log('warn', `并行下载不可用，回退到标准下载：${errorMessage(err)}`)
+    return false
+  } finally {
+    downloadCancel = null
+  }
 }
 
 /** 主动下载（autoDownload 之外再兜一层，某些代理/镜像配置下不会自动触发） */
@@ -378,6 +478,9 @@ async function startDownload(manual = false): Promise<void> {
   currentPercent = -1
   downloadFailureHandled = false
   armStallTimer()
+  if (await tryParallelDownload()) return
+  // 并行下载失败（Linux AppImage / 服务端不支持 Range / 校验失败等）时走标准下载
+  if (!downloading) return
   try {
     await autoUpdater.downloadUpdate()
   } catch (err) {
@@ -460,7 +563,27 @@ async function performInstall(version?: string): Promise<void> {
   try {
     // 先标记退出：否则「关闭即收进托盘」的逻辑会把退出拦下来
     setQuitting(true)
-    autoUpdater.quitAndInstall(process.platform === 'linux' ? false : true, true)
+    if (pendingInstaller && process.platform === 'win32' && existsSync(pendingInstaller.path)) {
+      // 并行下载好的安装包不经过 electron-updater，用与 quitAndInstall 相同的静默参数启动
+      const args = ['--updated', '/S', '--force-run']
+      const child = spawn(pendingInstaller.path, args, { detached: true, stdio: 'ignore' })
+      child.once('spawn', () => {
+        log('info', `已启动安装程序：${pendingInstaller?.path ?? ''} ${args.join(' ')}`)
+        pendingInstaller = null
+        setTimeout(() => app.quit(), 800)
+      })
+      child.once('error', (err) => {
+        installStarted = false
+        setQuitting(false)
+        pendingInstaller = null
+        log('error', `启动安装程序失败：${errorMessage(err)}`)
+        push({ state: 'error', message: errorMessage(err) })
+        scheduleRetry()
+      })
+      child.unref()
+    } else {
+      autoUpdater.quitAndInstall(process.platform === 'linux' ? false : true, true)
+    }
   } catch (err) {
     installStarted = false
     setQuitting(false)
@@ -552,6 +675,7 @@ export function setupAutoUpdate(): void {
   autoUpdater.on('update-available', (info) => {
     checking = false
     push({ state: 'available', version: info.version })
+    warmUpFeed()
     maybeDownload(info.version, immediateUpdate)
   })
   autoUpdater.on('update-not-available', (info) => {
@@ -612,6 +736,8 @@ export function stopAutoUpdate(): void {
   if (spaceTimer) clearTimeout(spaceTimer)
   if (pauseTimer) clearTimeout(pauseTimer)
   disarmStallTimer()
+  downloadCancel?.abort()
+  downloadCancel = null
   intervalTimer = null
   installTimer = null
   retryTimer = null
