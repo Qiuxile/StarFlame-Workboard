@@ -4,7 +4,7 @@ export const API_PREFIX = '/api'
  * 产品版本号：全站唯一来源（网页端页脚、设置「关于」、桌面端窗口与安装器都读这里）。
  * 升级版本时只改这一处 + apps/desktop/package.json 的 version。
  */
-export const APP_VERSION = '1.4.0'
+export const APP_VERSION = '1.4.1'
 /**
  * 数字版本号（用于 Electron / Android 风格的整数比较）。
  * 规则（自 v1.2.0 起）：固定四位数，每次发版递增 1 ——
@@ -15,7 +15,7 @@ export const APP_VERSION = '1.4.0'
  * 这个数字同时是桌面端自动更新的判断依据（打包脚本会把它写进 latest.yml 的 versionCode），
  * 所以每次发版必须严格递增：显示版本号不变、只换构建的覆盖发布也靠它才能推下去。
  */
-export const APP_VERSION_CODE = 1024
+export const APP_VERSION_CODE = 1025
 
 /** 通知朗读默认音色（Edge-TTS 的 zh-CN 女声，温暖柔和） */
 export const DEFAULT_TTS_VOICE = 'zh-CN-XiaoxiaoNeural'

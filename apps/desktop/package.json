@@ -1,7 +1,7 @@
 {
   "name": "@starflame/desktop",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "星焰作业板桌面端（Electron，Windows / Linux）",
   "homepage": "https://zy.starflameleap.com",
   "desktopName": "starflame-workboard.desktop",
