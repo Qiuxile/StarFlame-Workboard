@@ -1,9 +1,12 @@
 /**
- * 手写板数据：笔画按「卡片 key」存本机 IndexedDB。
+ * 手写板数据模型：可同步的笔画文档，按「卡片 key」存本机 IndexedDB。
  *
- * 为什么不走 localSettings：笔画是持续增长的大对象，localStorage 有几 MB 上限，
- * 写满会连带影响其他设置；IndexedDB 更合适。也不上云——不同设备屏幕不同，
- * 笔画坐标按归一化保存，云同步留给以后单独设计。
+ * 为什么是文档而不是裸数组：
+ * - 每笔有稳定 id：合并时能判断「同一笔」，不会重复添加
+ * - 删除写成墓碑（deleted）：远端合并时不会把已删的笔画复活
+ * - generation：清空时 +1，旧代数的内容不会被静默合并回来
+ * - revision：本地每次改动 +1，将来与服务端版本比对做乐观锁
+ * 坐标归一化 0~1、线宽为短边比例，换设备/换尺寸按比例还原。
  */
 
 export interface StrokePoint {
@@ -15,19 +18,47 @@ export interface StrokePoint {
 }
 
 export interface Stroke {
+  /** 稳定 id：本地生成，合并时按它去重 */
+  id: string
   color: string
   /** 归一化线宽：相对卡片短边的比例 */
   width: number
   points: StrokePoint[]
 }
 
+export interface WhiteboardDoc {
+  /** 文档代数：清空一次 +1 */
+  generation: number
+  /** 本地修订号：每次保存 +1 */
+  revision: number
+  strokes: Stroke[]
+  /** 已删除笔画的 id（墓碑），合并时用来防止被远端复活 */
+  deleted: string[]
+  updatedAt: number
+}
+
 /** 单卡上限：超出后丢弃最早的笔画，避免无限增长 */
 export const MAX_STROKES = 500
 /** 单笔上限：超出后不再追加点 */
 export const MAX_POINTS_PER_STROKE = 2000
+/** 文档序列化后的字节上限（超出时同样丢最早的笔画） */
+export const MAX_DOC_BYTES = 512 * 1024
+
+export function emptyDoc(): WhiteboardDoc {
+  return { generation: 0, revision: 0, strokes: [], deleted: [], updatedAt: 0 }
+}
+
+export function newStrokeId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  } catch {
+    // 忽略，走下面的兜底
+  }
+  return 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+}
 
 const DB_NAME = 'sf-whiteboard'
-const DB_VERSION = 1
+const DB_VERSION = 2
 const STORE = 'boards'
 
 let dbPromise: Promise<IDBDatabase | null> | null = null
@@ -53,47 +84,76 @@ function openDb(): Promise<IDBDatabase | null> {
   return dbPromise
 }
 
-export async function loadWhiteboard(key: string): Promise<Stroke[]> {
+export async function loadWhiteboard(key: string): Promise<WhiteboardDoc> {
   const db = await openDb()
-  if (!db) return []
+  if (!db) return emptyDoc()
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE, 'readonly')
       const request = tx.objectStore(STORE).get(key)
-      request.onsuccess = () => {
-        resolve(sanitizeStrokes(request.result))
-      }
-      request.onerror = () => resolve([])
+      request.onsuccess = () => resolve(sanitizeDoc(request.result))
+      request.onerror = () => resolve(emptyDoc())
     } catch {
-      resolve([])
+      resolve(emptyDoc())
     }
   })
 }
 
-export async function saveWhiteboard(key: string, strokes: Stroke[]): Promise<void> {
+/**
+ * 写入文档。返回 false 表示写入失败（如配额不足）—— 调用方应提示用户，
+ * 不能假装保存成功。
+ */
+export async function saveWhiteboard(key: string, doc: WhiteboardDoc): Promise<boolean> {
   const db = await openDb()
-  if (!db) return
+  if (!db) return false
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).put(strokes, key)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => resolve()
-      tx.onabort = () => resolve()
+      tx.objectStore(STORE).put(doc, key)
+      tx.oncomplete = () => resolve(true)
+      tx.onerror = () => resolve(false)
+      tx.onabort = () => resolve(false)
     } catch {
-      resolve()
+      resolve(false)
     }
   })
 }
 
-/** 容错：过滤掉结构不对的笔画与点，坐标夹到 0~1 —— 半截写入或旧数据不能把画布画崩 */
+/** 容错：过滤结构不对的数据，坐标夹到 0~1；兼容旧版裸数组（迁移成文档） */
+export function sanitizeDoc(value: unknown): WhiteboardDoc {
+  if (Array.isArray(value)) {
+    return { ...emptyDoc(), strokes: sanitizeStrokes(value) }
+  }
+  if (!value || typeof value !== 'object') return emptyDoc()
+  const raw = value as Partial<WhiteboardDoc>
+  const generation = intField(raw.generation)
+  const revision = intField(raw.revision)
+  const deleted = Array.isArray(raw.deleted)
+    ? raw.deleted.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    : []
+  return {
+    generation,
+    revision,
+    strokes: sanitizeStrokes(raw.strokes),
+    deleted: [...new Set(deleted)],
+    updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
+  }
+}
+
+function intField(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
+}
+
 export function sanitizeStrokes(value: unknown): Stroke[] {
   if (!Array.isArray(value)) return []
   const out: Stroke[] = []
+  const seen = new Set<string>()
   for (const raw of value) {
     if (!raw || typeof raw !== 'object') continue
     const item = raw as Partial<Stroke>
     if (typeof item.color !== 'string' || !Array.isArray(item.points)) continue
+    const id = typeof item.id === 'string' && item.id && !seen.has(item.id) ? item.id : newStrokeId()
+    seen.add(id)
     const width = typeof item.width === 'number' && Number.isFinite(item.width) ? item.width : 0.004
     const points: StrokePoint[] = []
     for (const p of item.points) {
@@ -108,12 +168,27 @@ export function sanitizeStrokes(value: unknown): Stroke[] {
       })
     }
     if (!points.length) continue
-    out.push({ color: item.color, width, points })
+    out.push({ id, color: item.color, width, points })
   }
   return out
 }
 
-/** 裁剪到上限：保留最近的笔画 */
-export function trimStrokes(strokes: Stroke[]): Stroke[] {
-  return strokes.length > MAX_STROKES ? strokes.slice(strokes.length - MAX_STROKES) : strokes
+/** 序列化大小（大致字节数，用于容量判断） */
+export function docBytes(doc: WhiteboardDoc): number {
+  try {
+    return JSON.stringify(doc).length
+  } catch {
+    return Number.MAX_SAFE_INTEGER
+  }
+}
+
+/** 按数量与字节上限裁剪：保留最近的笔画 */
+export function trimDoc(doc: WhiteboardDoc): WhiteboardDoc {
+  let strokes = doc.strokes
+  if (strokes.length > MAX_STROKES) strokes = strokes.slice(strokes.length - MAX_STROKES)
+  let next = strokes === doc.strokes ? doc : { ...doc, strokes }
+  while (next.strokes.length > 1 && docBytes(next) > MAX_DOC_BYTES) {
+    next = { ...next, strokes: next.strokes.slice(1) }
+  }
+  return next
 }

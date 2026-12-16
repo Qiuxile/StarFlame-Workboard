@@ -1,9 +1,9 @@
 <!--
   手写板卡片：手指 / 触控笔直接在卡片里写字。
 
-  数据按「卡片 key」存本机 IndexedDB，坐标归一化（0~1），换尺寸/换设备按比例还原。
-  画布是透明叠在卡片上的，玻璃仍由外层的 LiquidGlass 提供，互不干扰。
-  绘制采用增量方式：pointermove 只画新线段，只有重绘/撤销时才全量重画。
+  数据是可同步的笔画文档（存本机 IndexedDB），坐标归一化 0~1，换尺寸/换设备按比例还原。
+  实时绘制用 Canvas 2D（增量画线段）；SVG 只在导出时由笔画现算。
+  画布透明叠在卡片上，玻璃仍由外层的 LiquidGlass 提供，互不干扰。
 -->
 <template>
   <div ref="wrapRef" class="whiteboard" :class="'whiteboard--' + tool">
@@ -28,7 +28,7 @@
       <button class="wb-btn" :class="{ 'is-on': tool === 'pen' }" title="画笔" type="button" @click="tool = 'pen'">
         <v-icon icon="mdi-pencil" size="16" />
       </button>
-      <button class="wb-btn" :class="{ 'is-on': tool === 'eraser' }" title="橡皮（整笔擦除，图标：退格）" type="button" @click="tool = 'eraser'">
+      <button class="wb-btn" :class="{ 'is-on': tool === 'eraser' }" title="橡皮（整笔擦除）" type="button" @click="tool = 'eraser'">
         <v-icon icon="mdi-backspace" size="16" />
       </button>
       <span class="wb-sep" />
@@ -53,10 +53,15 @@
       <button class="wb-btn" :disabled="strokeCount === 0" title="清空" type="button" @click="clearAll">
         <v-icon icon="mdi-delete-outline" size="16" />
       </button>
-      <button class="wb-btn" :disabled="strokeCount === 0" title="导出图片" type="button" @click="exportImage">
+      <button class="wb-btn" :disabled="strokeCount === 0" title="导出 PNG" type="button" @click="exportImage">
         <v-icon icon="mdi-download" size="16" />
       </button>
+      <button class="wb-btn" :disabled="strokeCount === 0" title="导出 SVG" type="button" @click="exportSvg">
+        <v-icon icon="mdi-image-outline" size="16" />
+      </button>
     </div>
+
+    <div v-if="saveFailed" class="whiteboard-warn">保存失败：本机存储空间不足</div>
   </div>
 </template>
 
@@ -64,12 +69,16 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   MAX_POINTS_PER_STROKE,
+  emptyDoc,
   loadWhiteboard,
+  newStrokeId,
   saveWhiteboard,
-  trimStrokes,
+  trimDoc,
   type Stroke,
   type StrokePoint,
+  type WhiteboardDoc,
 } from '@/lib/whiteboardStore'
+import { strokesToSvg } from '@/lib/whiteboardSvg'
 
 const props = withDefaults(defineProps<{ cardKey: string; disabled?: boolean }>(), { disabled: false })
 
@@ -88,6 +97,8 @@ const strokeCount = ref(0)
 /** 是否已点「开始书写」：不持久化，刷新后重新出现，避免误触 */
 const started = ref(false)
 const canUndo = ref(false)
+/** 写入失败（IndexedDB 配额等）时提示，不能假装保存成功 */
+const saveFailed = ref(false)
 
 const palette = [
   { value: '#ffffff', label: '白色', preview: '#ffffff' },
@@ -101,19 +112,26 @@ function themeInk(): string {
   return dark ? '#ffffff' : '#111827'
 }
 
-/** 非响应式：画布自己维护，避免每次写点都触发 Vue 更新 */
-let strokes: Stroke[] = []
+/**
+ * 文档模型（见 lib/whiteboardStore.ts）：
+ * - 每笔带稳定 id，删除写墓碑（deleted），清空递增 generation
+ * - revision 每次保存 +1，为后续云端同步（乐观锁 / 合并）留好字段
+ */
+let doc: WhiteboardDoc = emptyDoc()
 let actions: Action[] = []
 let drawing: Stroke | null = null
 let erasing = false
 /** 当前这次手势的 pointerId：多指时只认第一根手指 */
 let activePointerId: number | null = null
 let erased: Array<{ index: number; stroke: Stroke }> = []
-let saveTimer = 0
+let dirty = false
 let ro: ResizeObserver | null = null
 const ctx = shallowRef<CanvasRenderingContext2D | null>(null)
 
-type Action = { type: 'add'; stroke: Stroke } | { type: 'erase'; items: Array<{ index: number; stroke: Stroke }> }
+type Action =
+  | { type: 'add'; stroke: Stroke }
+  | { type: 'erase'; items: Array<{ index: number; stroke: Stroke }> }
+  | { type: 'clear'; strokes: Stroke[]; deleted: string[]; generation: number }
 
 const widthPxPreview = computed(() => (widthRatio.value === THIN ? 4 : 7))
 
@@ -192,7 +210,7 @@ function redraw(): void {
   context.clearRect(0, 0, canvas.width, canvas.height)
   context.restore()
   context.setTransform(dpr, 0, 0, dpr, 0, 0)
-  for (const stroke of strokes) paintStroke(context, stroke)
+  for (const stroke of doc.strokes) paintStroke(context, stroke)
 }
 
 function eventPoint(event: PointerEvent): StrokePoint {
@@ -243,8 +261,8 @@ function eraseAt(point: StrokePoint): void {
   const py = point.y * el.clientHeight
   const radius = ERASER * stretch()
   let removed = false
-  for (let i = strokes.length - 1; i >= 0; i--) {
-    const stroke = strokes[i]!
+  for (let i = doc.strokes.length - 1; i >= 0; i--) {
+    const stroke = doc.strokes[i]!
     const hitRadius = radius + (stroke.width * stretch()) / 2
     const pts = stroke.points
     let hit = false
@@ -260,21 +278,33 @@ function eraseAt(point: StrokePoint): void {
     }
     if (hit) {
       erased.unshift({ index: i, stroke })
-      strokes.splice(i, 1)
+      doc.strokes.splice(i, 1)
+      if (!doc.deleted.includes(stroke.id)) doc.deleted.push(stroke.id)
       removed = true
     }
   }
   if (removed) {
+    dirty = true
     redraw()
-    strokeCount.value = strokes.length
+    strokeCount.value = doc.strokes.length
   }
 }
 
-function scheduleSave(): void {
-  window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => {
-    void saveWhiteboard(props.cardKey, strokes)
-  }, 800)
+/** 写盘：revision +1，记录更新时间；失败时提示用户 */
+async function persist(): Promise<void> {
+  if (!dirty) return
+  dirty = false
+  doc = { ...doc, revision: doc.revision + 1, updatedAt: Date.now() }
+  const ok = await saveWhiteboard(props.cardKey, doc)
+  saveFailed.value = !ok
+}
+
+/** 中断当前绘制：切后台、失焦、指针取消时调用，避免状态卡死 */
+function cancelDrawing(): void {
+  drawing = null
+  erasing = false
+  activePointerId = null
+  erased = []
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -295,7 +325,7 @@ function onPointerDown(event: PointerEvent): void {
     eraseAt(point)
     return
   }
-  drawing = { color: cssColor(), width: widthRatio.value, points: [point] }
+  drawing = { id: newStrokeId(), color: cssColor(), width: widthRatio.value, points: [point] }
   drawSegment(drawing)
 }
 
@@ -318,31 +348,25 @@ function onPointerMove(event: PointerEvent): void {
   drawSegment(drawing)
 }
 
-/** 中断当前绘制：切后台、失焦、指针取消时调用，避免状态卡死 */
-function cancelDrawing(): void {
-  drawing = null
-  erasing = false
-  activePointerId = null
-  erased = []
-}
-
 function onPointerUp(event?: PointerEvent): void {
   if (event && activePointerId !== null && event.pointerId !== activePointerId) return
   activePointerId = null
   if (drawing) {
-    strokes.push(drawing)
+    doc.strokes.push(drawing)
     actions.push({ type: 'add', stroke: drawing })
-    strokes = trimStrokes(strokes)
+    doc = trimDoc(doc)
     drawing = null
+    dirty = true
     canUndo.value = true
-    strokeCount.value = strokes.length
-    scheduleSave()
+    strokeCount.value = doc.strokes.length
+    void persist()
   }
   if (erasing) {
     if (erased.length) {
       actions.push({ type: 'erase', items: erased })
       canUndo.value = true
-      scheduleSave()
+      dirty = true
+      void persist()
     }
     erased = []
     erasing = false
@@ -354,13 +378,14 @@ function onLostCapture(): void {
 }
 
 function handleVisibility(): void {
-  if (document.visibilityState === 'visible') {
-    cancelDrawing()
-    // 切回来时画布可能被清空/尺寸变化，重绘一次
-    resizeCanvas()
-  } else {
-    cancelDrawing()
+  cancelDrawing()
+  if (document.visibilityState === 'hidden') {
+    // 切走前把未保存的笔画落盘（移动端 beforeunload 不可靠）
+    void persist()
+    return
   }
+  // 回到前台：画布可能被清空/尺寸变化，重绘一次
+  resizeCanvas()
 }
 
 function undo(): void {
@@ -370,34 +395,49 @@ function undo(): void {
     return
   }
   if (action.type === 'add') {
-    const index = strokes.indexOf(action.stroke)
-    if (index >= 0) strokes.splice(index, 1)
-  } else {
+    const index = doc.strokes.findIndex((s) => s.id === action.stroke.id)
+    if (index >= 0) doc.strokes.splice(index, 1)
+  } else if (action.type === 'erase') {
     for (const item of action.items.slice().sort((a, b) => a.index - b.index)) {
-      strokes.splice(Math.min(item.index, strokes.length), 0, item.stroke)
+      doc.strokes.splice(Math.min(item.index, doc.strokes.length), 0, item.stroke)
     }
+    doc.deleted = doc.deleted.filter((id) => !action.items.some((item) => item.stroke.id === id))
+  } else {
+    doc = { ...doc, generation: action.generation, strokes: action.strokes, deleted: action.deleted }
   }
+  dirty = true
   canUndo.value = actions.length > 0
-  strokeCount.value = strokes.length
+  strokeCount.value = doc.strokes.length
   redraw()
-  scheduleSave()
+  void persist()
 }
 
 function clearAll(): void {
-  const items = strokes.map((stroke, index) => ({ index, stroke }))
-  if (!items.length) return
-  actions.push({ type: 'erase', items })
-  strokes = []
+  if (!doc.strokes.length) return
+  actions.push({ type: 'clear', strokes: [...doc.strokes], deleted: [...doc.deleted], generation: doc.generation })
+  // 清空 = 新代数：旧代数的笔画不再保留（也防止旧设备离线数据被静默合并回来）
+  doc = { ...doc, generation: doc.generation + 1, strokes: [], deleted: [] }
   strokeCount.value = 0
   canUndo.value = true
+  dirty = true
   // 清空是「重新开始」的意图：把画布重新锁上，按钮回来，避免误触又画上
   started.value = false
   redraw()
-  scheduleSave()
+  void persist()
 }
 
 function toggleWidth(): void {
   widthRatio.value = widthRatio.value === THIN ? THICK : THIN
+}
+
+function downloadBlob(blob: Blob | null, name: string): void {
+  if (!blob) return
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 async function exportImage(): Promise<void> {
@@ -415,14 +455,15 @@ async function exportImage(): Promise<void> {
   context.fillStyle = !transparent ? bg : surface ? 'rgb(' + surface + ')' : '#ffffff'
   context.fillRect(0, 0, out.width, out.height)
   context.drawImage(canvas, 0, 0)
-  const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'))
-  if (!blob) return
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = '手写板.png'
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  downloadBlob(await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png')), '手写板.png')
+}
+
+function exportSvg(): void {
+  const el = wrapRef.value
+  const w = el?.clientWidth ?? 1
+  const h = el?.clientHeight ?? 1
+  const svg = strokesToSvg(doc, h / Math.max(1, w))
+  downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), '手写板.svg')
 }
 
 watch(() => props.disabled, (disabled) => {
@@ -430,10 +471,11 @@ watch(() => props.disabled, (disabled) => {
 })
 
 watch(() => props.cardKey, async (key) => {
-  strokes = await loadWhiteboard(key)
+  await persist()
+  doc = await loadWhiteboard(key)
   actions = []
   canUndo.value = false
-  strokeCount.value = strokes.length
+  strokeCount.value = doc.strokes.length
   redraw()
 })
 
@@ -441,8 +483,8 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', handleVisibility)
   window.addEventListener('blur', cancelDrawing)
   resizeCanvas()
-  strokes = await loadWhiteboard(props.cardKey)
-  strokeCount.value = strokes.length
+  doc = await loadWhiteboard(props.cardKey)
+  strokeCount.value = doc.strokes.length
   redraw()
   ro = new ResizeObserver(() => resizeCanvas())
   if (wrapRef.value) ro.observe(wrapRef.value)
@@ -453,8 +495,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', cancelDrawing)
   ro?.disconnect()
   ro = null
-  window.clearTimeout(saveTimer)
-  void saveWhiteboard(props.cardKey, strokes)
+  void persist()
 })
 </script>
 
@@ -486,6 +527,18 @@ onBeforeUnmount(() => {
 
 .whiteboard--eraser .whiteboard-canvas {
   cursor: cell;
+}
+
+.whiteboard-warn {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(220, 38, 38, 0.75);
+  pointer-events: none;
 }
 
 .whiteboard-start {
