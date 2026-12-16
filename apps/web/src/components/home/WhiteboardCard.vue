@@ -301,13 +301,14 @@ function persistHistory(): void {
   void saveHistory(props.cardKey, actions)
 }
 
-/** 写盘：revision +1，记录更新时间；失败时提示用户 */
+/** 写盘：revision +1，记录更新时间；失败时提示用户，并保留 dirty 以便下次重试 */
 async function persist(): Promise<void> {
   if (!dirty) return
   dirty = false
   doc = { ...doc, revision: doc.revision + 1, updatedAt: Date.now() }
   const ok = await saveWhiteboard(props.cardKey, doc)
   saveFailed.value = !ok
+  if (!ok) dirty = true
 }
 
 /** 中断当前绘制：切后台、失焦、指针取消时调用，避免状态卡死 */
