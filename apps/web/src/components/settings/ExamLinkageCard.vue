@@ -5,7 +5,7 @@
         <v-icon class="mr-2" icon="mdi-link-variant" size="large" />
       </template>
       <v-card-title class="text-h6">星焰考试看板联动</v-card-title>
-      <v-card-subtitle>考试到点自动打开看板，考试期间自动收起首页「一言」卡片</v-card-subtitle>
+      <v-card-subtitle>考试到点自动打开看板，考试期间自动收起首页「一言」卡片，进入看板可自动调整系统音量</v-card-subtitle>
     </v-card-item>
 
     <v-card-text>
@@ -85,6 +85,64 @@
             />
           </template>
         </v-list-item>
+
+        <v-divider class="my-1" />
+
+        <v-list-item>
+          <template #prepend>
+            <v-icon class="mr-3" icon="mdi-volume-high" />
+          </template>
+          <v-list-item-title>进入考试看板时自动调整系统音量</v-list-item-title>
+          <v-list-item-subtitle>打开星焰考试看板时把系统音量调到下方设定值，退出看板后自动恢复原系统音量（仅桌面端生效）</v-list-item-subtitle>
+          <template #append>
+            <v-switch
+              :model-value="boardVolumeEnabledValue"
+              color="primary"
+              density="comfortable"
+              hide-details
+              inset
+              @update:model-value="(v) => emit('update', EXAM_BOARD_VOLUME_ENABLED_KEY, Boolean(v))"
+            />
+          </template>
+        </v-list-item>
+
+        <template v-if="boardVolumeEnabledValue">
+          <v-divider class="my-1" />
+          <v-list-item class="flex-column align-start py-3">
+            <div class="d-flex align-center mb-1 w-100">
+              <v-icon class="mr-3" icon="mdi-volume-medium" />
+              <div class="flex-grow-1">
+                <div class="font-weight-medium">看板系统音量</div>
+                <div class="text-caption text-medium-emphasis">进入看板时系统音量的目标值，可在 0–100% 内自由调节（默认 50%）</div>
+              </div>
+              <v-text-field
+                :model-value="boardVolumePercentValue"
+                class="lead-input ml-3"
+                density="compact"
+                hide-details
+                max="100"
+                min="0"
+                single-line
+                suffix="%"
+                type="number"
+                variant="outlined"
+                @update:model-value="onVolumeInput"
+              />
+            </div>
+            <v-slider
+              :max="100"
+              :min="0"
+              :model-value="boardVolumePercentValue"
+              :step="1"
+              class="mt-2 w-100"
+              color="primary"
+              density="comfortable"
+              hide-details
+              thumb-label
+              @update:model-value="onVolumeInput"
+            />
+          </v-list-item>
+        </template>
       </v-list>
     </v-card-text>
   </v-card>
@@ -96,10 +154,14 @@ import { boolSetting, numberSetting } from '@/lib/settingsCompat'
 import {
   EXAM_AUTO_OPEN_KEY,
   EXAM_AUTO_OPEN_LEAD_KEY,
+  EXAM_BOARD_VOLUME_ENABLED_KEY,
+  EXAM_BOARD_VOLUME_PERCENT_KEY,
   EXAM_HIDE_HITOKOTO_KEY,
   EXAM_LEAD_DEFAULT,
   EXAM_LEAD_MAX,
   EXAM_LEAD_MIN,
+  boardVolumeEnabled,
+  boardVolumePercent,
 } from '@/lib/examLinkage'
 
 const props = defineProps<{ model: Record<string, unknown> }>()
@@ -118,6 +180,16 @@ function onLeadInput(value: unknown): void {
   const num = Number(value)
   if (!Number.isFinite(num)) return
   emit('update', EXAM_AUTO_OPEN_LEAD_KEY, Math.min(EXAM_LEAD_MAX, Math.max(EXAM_LEAD_MIN, Math.round(num))))
+}
+
+const boardVolumeEnabledValue = computed(() => boardVolumeEnabled(props.model))
+const boardVolumePercentValue = computed(() => boardVolumePercent(props.model))
+
+/** 输入框允许自由输入，改值时收敛到 0–100 */
+function onVolumeInput(value: unknown): void {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return
+  emit('update', EXAM_BOARD_VOLUME_PERCENT_KEY, Math.min(100, Math.max(0, Math.round(num))))
 }
 </script>
 

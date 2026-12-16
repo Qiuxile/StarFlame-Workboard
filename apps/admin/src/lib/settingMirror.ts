@@ -148,6 +148,8 @@ export const SETTING_GROUPS: MirrorGroup[] = [
       bool('exam.autoOpen', '开考前自动打开星焰考试看板', false, '每场（每科目）考试开始前按设定分钟数自动打开；考试进行中或看板已打开时不重复触发'),
       num('exam.autoOpenLeadMinutes', '提前时间（分钟）', 10, 3, 60, 1, '考试开始前多少分钟打开看板，范围 3–60'),
       bool('exam.hideHitokotoDuringExam', '考试期间自动收起首页「一言」', false, '考试开始后隐藏一言卡片，考试结束后自动恢复（只影响显示，不改一言设置）'),
+      bool('exam.boardVolumeEnabled', '进入考试看板时自动调整系统音量', true, '打开星焰考试看板时把系统音量调到设定值，退出看板后自动恢复原系统音量'),
+      num('exam.boardVolumePercent', '看板系统音量（%）', 50, 0, 100, 1, '进入考试看板时的目标系统音量，范围 0–100'),
     ],
   },
   {

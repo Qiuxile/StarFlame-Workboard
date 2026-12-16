@@ -40,6 +40,8 @@ import {
 } from '@/lib/examBoard'
 import {
   applyExamLinkageSettings,
+  boardVolumeEnabled,
+  boardVolumePercent,
   examLinkage,
   markExamBoardClosed,
   markExamBoardOpen,
@@ -47,6 +49,7 @@ import {
   startExamLinkageMonitor,
   type ExamSession,
 } from '@/lib/examLinkage'
+import { applyBoardVolume, restoreBoardVolume } from '@/lib/systemVolume'
 import { useBoardStore } from '@/stores/board'
 
 const board = useBoardStore()
@@ -71,7 +74,17 @@ async function loadSettings(fresh = false): Promise<Record<string, unknown>> {
 function closeOverlay(): void {
   open.value = false
   markExamBoardClosed()
+  void restoreBoardVolume()
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+}
+
+/** 按联动设置调整系统音量：开启时调到设定值，关闭时恢复原音量 */
+async function applyVolumeFor(settings: Record<string, unknown>): Promise<void> {
+  if (boardVolumeEnabled(settings)) {
+    await applyBoardVolume(boardVolumePercent(settings))
+  } else {
+    await restoreBoardVolume()
+  }
 }
 
 function onFullscreenChange(): void {
@@ -100,6 +113,10 @@ function onMessage(event: MessageEvent): void {
   } else if (data.type === MSG_BOARD_REENTER) {
     open.value = true
     markExamBoardOpen()
+    void loadSettings().then((settings) => {
+      applyExamLinkageSettings(settings)
+      void applyVolumeFor(settings)
+    })
     void nextTick(() => {
       const frame = frameRef.value
       if (frame && !document.fullscreenElement) {
@@ -118,6 +135,8 @@ function showBoard(session: ExamSession): void {
     const frame = frameRef.value
     if (!frame) return
     void loadSettings().then((settings) => {
+      applyExamLinkageSettings(settings)
+      void applyVolumeFor(settings)
       frame.src = buildExamBoardUrl(examItemToBoardConfig(session.exam), settings)
     })
     if (!document.fullscreenElement) {
@@ -135,6 +154,7 @@ onMounted(() => {
     if (event.scope !== 'settings') return
     void loadSettings(true).then((settings) => {
       applyExamLinkageSettings(settings)
+      if (open.value) void applyVolumeFor(settings)
       requestExamLinkageTick()
     })
   })
@@ -145,6 +165,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (open.value) void restoreBoardVolume()
   stopSettingsWatch?.()
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('keydown', onKeydown)

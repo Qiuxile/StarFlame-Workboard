@@ -19,6 +19,10 @@ export const DUCK_AFTER_CLASS = 70
 let savedVolume: number | null = null
 /** 当前已经设成的目标音量，用于避免重复写系统设置 */
 let currentTarget: number | null = null
+/** 进入考试看板前的系统音量；null 表示当前没有看板在接管音量 */
+let boardSavedVolume: number | null = null
+/** 考试看板当前的目标音量（看板打开期间重设时更新） */
+let boardTarget: number | null = null
 
 function bridgeVolume(): NonNullable<NonNullable<typeof desktopBridge>['volume']> | null {
   return desktopBridge?.volume ?? null
@@ -66,8 +70,55 @@ export async function restoreSystemVolume(): Promise<void> {
   currentTarget = null
   if (!volume || original === null) return
   try {
-    await volume.set(original)
+    // 看板打开期间朗读结束：回到看板音量，而不是朗读前的音量
+    await volume.set(boardSavedVolume !== null && boardTarget !== null ? boardTarget : original)
   } catch {
     // 恢复失败也没别的补救手段，静默忽略
+  }
+}
+
+/** 进入考试看板：把系统音量调到设定百分比并记住原音量；重复调用不会覆盖已记住的原值 */
+export async function applyBoardVolume(percent: number): Promise<void> {
+  const volume = bridgeVolume()
+  if (!volume) return
+  const target = clampPercent(percent)
+  try {
+    if (boardSavedVolume === null) {
+      // 若朗读压低正在进行，朗读记录的原音量才是真正的原音量
+      const original = savedVolume !== null ? savedVolume : await volume.get()
+      if (original === null) return
+      boardSavedVolume = clampPercent(original)
+    }
+    boardTarget = target
+    await volume.set(target)
+  } catch {
+    // 调音量失败不影响看板打开
+  }
+}
+
+/** 看板打开期间调整目标音量（不重新记录原音量） */
+export async function setBoardVolume(percent: number): Promise<void> {
+  const volume = bridgeVolume()
+  const target = clampPercent(percent)
+  boardTarget = target
+  if (!volume || boardSavedVolume === null) return
+  try {
+    await volume.set(target)
+  } catch {
+    // 静默忽略
+  }
+}
+
+/** 退出考试看板：恢复到进入看板前的系统音量 */
+export async function restoreBoardVolume(): Promise<void> {
+  const volume = bridgeVolume()
+  const original = boardSavedVolume
+  boardSavedVolume = null
+  boardTarget = null
+  if (!volume || original === null) return
+  try {
+    await volume.set(original)
+  } catch {
+    // 静默忽略
   }
 }

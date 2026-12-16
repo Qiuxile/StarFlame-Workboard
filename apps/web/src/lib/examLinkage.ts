@@ -22,6 +22,10 @@ import { settingsCloudSyncEnabled } from './settingsScope'
 export const EXAM_AUTO_OPEN_KEY = 'exam.autoOpen'
 export const EXAM_AUTO_OPEN_LEAD_KEY = 'exam.autoOpenLeadMinutes'
 export const EXAM_HIDE_HITOKOTO_KEY = 'exam.hideHitokotoDuringExam'
+/** 进入考试看板时自动调整系统音量（默认开启） */
+export const EXAM_BOARD_VOLUME_ENABLED_KEY = 'exam.boardVolumeEnabled'
+export const EXAM_BOARD_VOLUME_PERCENT_KEY = 'exam.boardVolumePercent'
+export const EXAM_BOARD_VOLUME_DEFAULT = 50
 
 /** 提前量范围：3–60 分钟（自由设置，不做固定档位） */
 export const EXAM_LEAD_MIN = 3
@@ -45,7 +49,13 @@ export function mergeExamLinkageSettings(remote: Record<string, unknown> | null 
   const base = { ...(remote ?? {}) }
   if (cloudSettingsDevice()) return base
   const local: Record<string, unknown> = {}
-  for (const key of [EXAM_AUTO_OPEN_KEY, EXAM_AUTO_OPEN_LEAD_KEY, EXAM_HIDE_HITOKOTO_KEY]) {
+  for (const key of [
+    EXAM_AUTO_OPEN_KEY,
+    EXAM_AUTO_OPEN_LEAD_KEY,
+    EXAM_HIDE_HITOKOTO_KEY,
+    EXAM_BOARD_VOLUME_ENABLED_KEY,
+    EXAM_BOARD_VOLUME_PERCENT_KEY,
+  ]) {
     if (localSettings.value[key] !== undefined) local[key] = localSettings.value[key]
   }
   return { ...base, ...local }
@@ -109,6 +119,18 @@ export function autoOpenLeadMinutes(settings = examLinkage.settings): number {
 
 export function hideHitokotoDuringExam(settings = examLinkage.settings): boolean {
   return boolSetting(settings, EXAM_HIDE_HITOKOTO_KEY, false)
+}
+
+/** 进入考试看板时是否自动调整系统音量（默认开启） */
+export function boardVolumeEnabled(settings = examLinkage.settings): boolean {
+  return boolSetting(settings, EXAM_BOARD_VOLUME_ENABLED_KEY, true)
+}
+
+/** 进入考试看板时的系统音量百分比（0–100，默认 50） */
+export function boardVolumePercent(settings = examLinkage.settings): number {
+  const raw = numberSetting(settings, EXAM_BOARD_VOLUME_PERCENT_KEY, EXAM_BOARD_VOLUME_DEFAULT)
+  if (!Number.isFinite(raw)) return EXAM_BOARD_VOLUME_DEFAULT
+  return Math.min(100, Math.max(0, Math.round(raw)))
 }
 
 /** 考试期间是否应隐藏首页一言卡片（设置未开或不在考试中都不隐藏） */

@@ -212,7 +212,13 @@ import { apiBase, getData } from '@/lib/api'
 import { useBoardStore } from '@/stores/board'
 import { mergeLocalSettings } from '@/lib/settingsWrite'
 import { buildExamBoardUrl } from '@/lib/examBoard'
-import { markExamBoardClosed, markExamBoardOpen } from '@/lib/examLinkage'
+import {
+  boardVolumeEnabled,
+  boardVolumePercent,
+  markExamBoardClosed,
+  markExamBoardOpen,
+} from '@/lib/examLinkage'
+import { applyBoardVolume, restoreBoardVolume } from '@/lib/systemVolume'
 
 export interface ExamInfoRow {
   subjectId: string
@@ -272,7 +278,17 @@ let boardFrameFullscreen = false
 function closeExamBoardOverlay(): void {
   boardOverlayOpen.value = false
   markExamBoardClosed()
+  void restoreBoardVolume()
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+}
+
+/** 按联动设置调整系统音量：开启时调到设定值，关闭时恢复原音量 */
+async function applyVolumeFor(settings: Record<string, unknown>): Promise<void> {
+  if (boardVolumeEnabled(settings)) {
+    await applyBoardVolume(boardVolumePercent(settings))
+  } else {
+    await restoreBoardVolume()
+  }
 }
 
 function onBoardFullscreenChange(): void {
@@ -296,6 +312,7 @@ function onBoardMessage(event: MessageEvent): void {
   } else if (data.type === MSG_BOARD_REENTER) {
     boardOverlayOpen.value = true
     markExamBoardOpen()
+    void ensureBoardSettings().then((settings) => applyVolumeFor(settings))
     void nextTick(() => {
       const frame = boardFrameRef.value
       if (frame && !document.fullscreenElement) {
@@ -313,6 +330,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (boardOverlayOpen.value) void restoreBoardVolume()
   document.removeEventListener('fullscreenchange', onBoardFullscreenChange)
   window.removeEventListener('message', onBoardMessage)
   if (document.fullscreenElement === boardFrameRef.value) {
@@ -502,6 +520,7 @@ function openExamBoard(): void {
       }
       // 设置可能在异步补拉中，取到后再拼地址，避免先带 0 偏移加载一次看板
       void ensureBoardSettings().then((settings) => {
+        void applyVolumeFor(settings)
         frame.src = buildExamBoardUrl(storageObject.value, settings)
         success.value = '已打开星焰考试看板'
       })
