@@ -377,6 +377,7 @@ import { syncUpdateSchedule } from '@/lib/updateScheduleSync'
 import { requestAdvancedTutorialMenu, requestBasicTutorial } from '@/lib/tutorial'
 import { isLocalSettingKey, localSettings, writeLocalSetting } from '@/lib/localSettings'
 import { settingsCloudSyncEnabled } from '@/lib/settingsScope'
+import { migrateLegacySettings } from '@/lib/settingsCompat'
 import { applyStoredCardTheme } from '@/lib/cardTheme'
 
 const session = useSessionStore()
@@ -559,7 +560,7 @@ const group = {
   display: [
     'timeCard.enabled', 'display.emptySubjectDisplay', 'display.dynamicSort',
     'display.showRandomButton', 'display.showFullscreenButton', 'display.cardHoverEffect',
-    'display.enhancedTouchMode', 'display.showQuickTools', 'display.showPasteButtons',
+    'display.enhancedTouchMode', 'display.showQuickTools', 'display.showCPButtons',
     'display.showExamScheduleButton',
     'display.showListCard', 'display.showAttendance', 'display.forceDesktopMode',
     'display.lateStudentsArePresent', 'display.showThemeIntroCard', 'pwa.hideInstallCard',
@@ -771,7 +772,9 @@ async function loadAll(): Promise<void> {
       getData<{ students?: unknown[] }>('/board/bootstrap'),
     ])
     for (const def of SETTING_DEFS) settings[def.key] = getDefault(def.key)
-    const remote = me.settings ?? {}
+    const remote = { ...(me.settings ?? {}) }
+    // 旧键（如 display.showPasteButtons）的值先搬到新键，否则会被下面填的默认值盖住
+    migrateLegacySettings(remote)
     for (const [key, value] of Object.entries(remote)) {
       if (key === 'homeworkTemplate') continue
       settings[key] = value

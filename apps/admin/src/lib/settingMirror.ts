@@ -34,6 +34,20 @@ const text = (key: string, title: string, def = '', hint = ''): MirrorField => (
 const json = (key: string, title: string, def: unknown, hint = ''): MirrorField => ({ key, title, hint, type: 'json', default: def })
 const select = (key: string, title: string, def: string, options: MirrorOption[], hint = ''): MirrorField => ({ key, title, hint, type: 'select', default: def, options })
 
+/** 已改名的设置键：后台回填时新键不存在就回退旧键 */
+const LEGACY_KEY_ALIASES: Record<string, string> = {
+  'display.showCPButtons': 'display.showPasteButtons',
+}
+
+/** 读取后台表单回填值：新键 -> 旧键 -> 默认值 */
+export function readMirrorValue(settings: Record<string, unknown>, field: MirrorField): unknown {
+  const direct = settings[field.key]
+  if (direct !== undefined) return direct
+  const legacy = LEGACY_KEY_ALIASES[field.key]
+  if (legacy && settings[legacy] !== undefined) return settings[legacy]
+  return field.default
+}
+
 /** 与前端 apps/web/src/lib/soundPresets.ts 的 TONE_PRESETS 一致 */
 const TONE_OPTIONS: MirrorOption[] = [{ title: '叮铃', value: 'ding' }, { title: '双响', value: 'double-ding' }, { title: '气泡', value: 'bubble' }, { title: '波普', value: 'pop' }, { title: '和弦铃', value: 'chime' }, { title: '木琴', value: 'marimba' }, { title: '警报', value: 'alert' }, { title: '长鸣', value: 'siren' }, { title: '滴水', value: 'droplet' }, { title: '摇摆', value: 'swing' }, { title: '脉冲', value: 'pulse' }, { title: '星火', value: 'star' }]
 
@@ -52,7 +66,7 @@ export const SETTING_GROUPS: MirrorGroup[] = [
       bool('display.cardHoverEffect', '是否启用卡片悬浮效果', true, '鼠标悬停时卡片上浮'),
       bool('display.enhancedTouchMode', '是否启用增强触摸模式', true, '为触摸屏优化点击区域'),
       bool('display.showQuickTools', '是否显示快捷键键盘', true, '作业编辑弹窗右侧数字键盘'),
-      bool('display.showPasteButtons', '是否显示粘贴按钮', true, '作业编辑弹窗的粘贴按钮'),
+      bool('display.showCPButtons', '是否显示复制粘贴按钮', true, '作业编辑弹窗的复制 / 粘贴按钮'),
       bool('display.showListCard', '是否显示列表卡片', true, '底栏的作业列表入口'),
       bool('display.showAttendance', '是否显示出勤统计', false, '大屏右侧（作业墙为左栏）的出勤统计卡片'),
       bool('display.showExamScheduleButton', '是否显示考试看板', true, '底栏的考试看板按钮'),
