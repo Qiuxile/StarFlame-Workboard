@@ -124,6 +124,18 @@ export function markExamBoardClosed(): void {
   examLinkage.boardOpen = false
 }
 
+/** 设置被后台/其他设备改掉后立刻写入联动状态（不等 5 分钟轮询） */
+export function applyExamLinkageSettings(settings: Record<string, unknown>): void {
+  examLinkage.settings = settings
+}
+
+let tickNow: (() => void) | null = null
+
+/** 立刻按最新设置判定一次「是否考试中 / 是否该自动打开」，供 settings 广播后调用 */
+export function requestExamLinkageTick(): void {
+  tickNow?.()
+}
+
 /** 把考试列表展开成「每科目一场」的时间段，已结束的丢弃 */
 export function collectExamSessions(items: ExamItem[], now = new Date()): ExamSession[] {
   const sessions: ExamSession[] = []
@@ -252,6 +264,7 @@ export function startExamLinkageMonitor(options: ExamLinkageMonitorOptions): voi
   const onRefresh = (): void => {
     void loadSessions().then(() => tick())
   }
+  tickNow = tick
   window.addEventListener(EXAM_LINKAGE_REFRESH_EVENT, onRefresh)
   void loadSessions()
   void loadSettings()

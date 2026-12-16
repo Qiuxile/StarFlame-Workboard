@@ -141,6 +141,16 @@ export const SETTING_GROUPS: MirrorGroup[] = [
     ],
   },
   {
+    key: 'exam',
+    title: '考试联动',
+    icon: 'mdi-calendar-clock',
+    fields: [
+      bool('exam.autoOpen', '开考前自动打开星焰考试看板', false, '每场（每科目）考试开始前按设定分钟数自动打开；考试进行中或看板已打开时不重复触发'),
+      num('exam.autoOpenLeadMinutes', '提前时间（分钟）', 10, 3, 60, 1, '考试开始前多少分钟打开看板，范围 3–60'),
+      bool('exam.hideHitokotoDuringExam', '考试期间自动收起首页「一言」', false, '考试开始后隐藏一言卡片，考试结束后自动恢复（只影响显示，不改一言设置）'),
+    ],
+  },
+  {
     key: 'other',
     title: '其他',
     icon: 'mdi-cog-outline',

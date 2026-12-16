@@ -29,6 +29,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getData } from '@/lib/api'
+import { onBoardChange } from '@/lib/realtime'
 import { mergeExamLinkageSettings } from '@/lib/examLinkage'
 import {
   EXAM_BOARD_ORIGIN,
@@ -38,9 +39,11 @@ import {
   examItemToBoardConfig,
 } from '@/lib/examBoard'
 import {
+  applyExamLinkageSettings,
   examLinkage,
   markExamBoardClosed,
   markExamBoardOpen,
+  requestExamLinkageTick,
   startExamLinkageMonitor,
   type ExamSession,
 } from '@/lib/examLinkage'
@@ -50,16 +53,18 @@ const board = useBoardStore()
 const open = ref(false)
 const frameRef = ref<HTMLIFrameElement | null>(null)
 let frameFullscreen = false
+let stopSettingsWatch: (() => void) | null = null
 
-/** 班级设置：优先用首页已加载的看板快照，其次补拉 bootstrap，最后统一叠加本机覆盖 */
-async function loadSettings(): Promise<Record<string, unknown>> {
+/** 班级设置：优先用首页已加载的看板快照，其次补拉 bootstrap，最后统一叠加本机覆盖。
+ *  fresh=true 时强制重新拉 bootstrap（后台改完设备设置广播过来时，board.data 可能还是旧值） */
+async function loadSettings(fresh = false): Promise<Record<string, unknown>> {
   const remote = (board.data?.settings ?? {}) as Record<string, unknown>
-  if (Object.keys(remote).length > 0) return mergeExamLinkageSettings(remote)
+  if (!fresh && Object.keys(remote).length > 0) return mergeExamLinkageSettings(remote)
   try {
     const boot = await getData<{ settings?: Record<string, unknown> }>('/board/bootstrap')
-    return mergeExamLinkageSettings(boot?.settings ?? {})
+    return mergeExamLinkageSettings(boot?.settings ?? remote)
   } catch {
-    return mergeExamLinkageSettings({})
+    return mergeExamLinkageSettings(remote)
   }
 }
 
@@ -125,6 +130,14 @@ onMounted(() => {
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('keydown', onKeydown)
   window.addEventListener('message', onMessage)
+  // 后台或别的设备改了本设备设置：立刻重拉并让时间轴按新设置判定（不用等 5 分钟轮询）
+  stopSettingsWatch = onBoardChange((event) => {
+    if (event.scope !== 'settings') return
+    void loadSettings(true).then((settings) => {
+      applyExamLinkageSettings(settings)
+      requestExamLinkageTick()
+    })
+  })
   startExamLinkageMonitor({
     loadSettings,
     onAutoOpen: (session) => showBoard(session),
@@ -132,6 +145,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopSettingsWatch?.()
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('keydown', onKeydown)
   window.removeEventListener('message', onMessage)
