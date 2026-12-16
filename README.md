@@ -83,6 +83,8 @@ pnpm build:shared      # 先构建共享包
 pnpm dev:server        # API，默认 3002(常驻，需要单独的一个shell)
 pnpm dev:web           # 作业看板，默认 3031(常驻，需要单独的一个shell)
 pnpm dev:admin         # 后台管理，默认 3032(常驻，需要单独一个shell)
+
+pnpm dev:desktop       # 桌面端启动
 ```
 
 或者直接运行以下1个命令，自动运行以上4个命令

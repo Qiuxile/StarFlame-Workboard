@@ -1,5 +1,5 @@
 <template>
-  <div class="welcome-scroll">
+  <v-main tag="div" class="welcome-scroll">
     <main class="welcome-content">
       <header class="welcome-hero">
         <div class="welcome-brand">
@@ -341,7 +341,7 @@
     </v-dialog>
 
     <v-snackbar v-model="snack.show" :color="snack.color" timeout="2600">{{ snack.text }}</v-snackbar>
-  </div>
+  </v-main>
 </template>
 
 <script setup lang="ts">

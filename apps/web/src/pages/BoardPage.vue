@@ -18,7 +18,12 @@
        必须常驻且放在背景条件块之外，块内 v-if 变化会卸载重建 → 上下文丢失。 -->
   <GlassSceneLayer />
 
-  <v-app-bar class="board-bar no-select" elevation="0" :height="isMobile ? 56 : 64">
+  <v-app-bar
+    class="board-bar no-select"
+    :class="{ 'sf-window-drag-bar': isDesktop }"
+    elevation="0"
+    :height="isMobile ? 56 : 64"
+  >
     <v-app-bar-title class="board-title">
       <span class="board-brand">
         <img class="board-logo" :src="logoUrl" alt="星焰作业板" />
@@ -176,6 +181,7 @@
           </v-btn>
         </template>
       </v-tooltip>
+      <desktop-window-controls />
     </template>
   </v-app-bar>
 
@@ -728,6 +734,7 @@ import HomeworkGrid from '@/components/home/HomeworkGrid.vue'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
 import LiquidGlassPill from '@/components/ui/LiquidGlassPill.vue'
 import GlassSceneLayer from '@/components/ui/GlassSceneLayer.vue'
+import DesktopWindowControls from '@/components/DesktopWindowControls.vue'
 import { glassBackdrop, glassBackdropBlur, glassBackdropTint, liquidGlassConfig, liquidGlassRenderer } from '@/lib/liquidGlassSettings'
 import { failScene, requestRedraw } from '@/lib/glassScene'
 import logoUrl from '@/assets/logo.svg'

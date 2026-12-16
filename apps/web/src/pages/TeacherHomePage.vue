@@ -1,5 +1,5 @@
 <template>
-  <div class="thome-scroll">
+  <v-main tag="div" class="thome-scroll">
     <main class="thome-content">
       <header class="thome-hero">
         <div class="thome-brand">
@@ -76,7 +76,7 @@
     <homework-transfer-dialog v-model="transferOpen" />
 
     <v-snackbar v-model="snack.show" :color="snack.color" timeout="2600">{{ snack.text }}</v-snackbar>
-  </div>
+  </v-main>
 </template>
 
 <script setup lang="ts">

@@ -1,6 +1,10 @@
 <template>
   <div class="settings-root">
-    <v-app-bar class="settings-bar" elevation="0">
+    <v-app-bar
+      class="settings-bar no-select"
+      :class="{ 'sf-window-drag-bar': isDesktop }"
+      elevation="0"
+    >
       <template #prepend>
         <v-btn aria-label="返回看板" icon="mdi-arrow-left" title="返回看板" variant="text" @click="go('board')" />
       </template>
@@ -11,6 +15,7 @@
         </v-chip>
         <v-btn v-if="!compactNav" :loading="saving" class="mr-2" color="primary" prepend-icon="mdi-cloud-upload" variant="tonal" @click="saveAll">{{ settingsCloudSyncEnabled ? '立即同步' : '保存设置' }}</v-btn>
         <v-btn v-else :loading="saving" :aria-label="settingsCloudSyncEnabled ? '立即同步' : '保存设置'" class="mr-1" icon="mdi-cloud-upload" :title="settingsCloudSyncEnabled ? '立即同步' : '保存设置'" variant="tonal" @click="saveAll" />
+        <desktop-window-controls />
       </template>
     </v-app-bar>
 
@@ -345,6 +350,7 @@ import { searchSettings, type SearchableSetting } from '@/lib/settingsSearch'
 import { applyTheme, currentTheme, type ThemeMode } from '@/lib/theme'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
+import DesktopWindowControls from '@/components/DesktopWindowControls.vue'
 import ScheduleSettingsCard from '@/components/settings/ScheduleSettingsCard.vue'
 import AboutCard from '@/components/settings/AboutCard.vue'
 import HelpFeedbackCard from '@/components/settings/HelpFeedbackCard.vue'

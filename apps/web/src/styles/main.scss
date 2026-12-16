@@ -73,6 +73,39 @@ html.ui-scale-desktop {
   zoom: var(--app-ui-scale);
 }
 
+/* ===== 桌面端：自带顶栏的页面（看板 / 设置）把顶栏当作自定义标题栏 =====
+ * 顶栏空白处可拖动窗口；按钮、胶囊、图标等交互元素必须排除，否则点不动。
+ * 标题栏最右侧的窗口控制按钮由 DesktopWindowControls 渲染。
+ */
+.sf-window-drag-bar {
+  -webkit-app-region: drag;
+  app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sf-window-drag-bar .v-btn,
+.sf-window-drag-bar .v-chip,
+.sf-window-drag-bar .v-icon,
+.sf-window-drag-bar .v-menu,
+.sf-window-drag-bar .v-tooltip,
+.sf-window-drag-bar button,
+.sf-window-drag-bar a,
+.sf-window-drag-bar input,
+.sf-window-drag-bar [role='button'] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 让窗口控制按钮贴到窗口最右侧，和系统原生标题栏一致 */
+.sf-window-drag-bar.v-app-bar {
+  padding-inline-end: 0 !important;
+}
+
+.sf-window-drag-bar .v-toolbar__append {
+  margin-inline-end: 0 !important;
+}
+
 /* ===== 弹窗遮罩层尺寸 =====
  * zoom 会把整棵子树（含 position:fixed 的弹窗层）按 1.15 放大，但 100vw/100vh
  * 仍按未缩放的视口算，于是遮罩层会大出 15%：矮弹窗看不出来，内容高的弹窗

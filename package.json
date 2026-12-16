@@ -13,6 +13,7 @@
     "dev:server": "pnpm --filter @starflame/shared build && pnpm --filter @starflame/server dev",
     "dev:web": "pnpm --filter @starflame/shared build && pnpm --filter @starflame/web dev",
     "dev:admin": "pnpm --filter @starflame/shared build && pnpm --filter @starflame/admin dev",
+    "dev:desktop": "pnpm --filter @starflame/desktop dev",
     "build": "pnpm --filter @starflame/shared build && pnpm -r --if-present build",
     "typecheck": "pnpm --filter @starflame/shared build && pnpm -r --if-present typecheck",
     "db:generate": "pnpm --filter @starflame/server db:generate",

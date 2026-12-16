@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { APP_ENTRY_URL } from './protocol'
 import { ICON_PATH } from './paths'
+import { bindWindowStateEvents } from './windowState'
 
 export type ToolKind = 'random' | 'homework' | 'timer' | 'stopwatch'
 
@@ -61,6 +62,8 @@ export function openToolWindow(kind: ToolKind, subjectId?: string): void {
     minHeight: spec.minHeight,
     center: true,
     show: false,
+    // 工具窗同样使用网页内的自定义标题栏
+    frame: false,
     title: spec.title,
     backgroundColor: '#14100C',
     autoHideMenuBar: true,
@@ -76,6 +79,7 @@ export function openToolWindow(kind: ToolKind, subjectId?: string): void {
   })
 
   toolWindows.set(kind, win)
+  bindWindowStateEvents(win)
   // 页面里的 document.title 会盖掉窗口标题，工具窗始终用自己的标题
   win.on('page-title-updated', (event) => {
     event.preventDefault()

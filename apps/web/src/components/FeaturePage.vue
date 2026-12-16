@@ -1,5 +1,5 @@
 <template>
-  <main class="feature-page" aria-labelledby="feature-page-title">
+  <v-main class="feature-page" aria-labelledby="feature-page-title">
     <div class="feature-inner">
       <v-btn class="feature-back" prepend-icon="mdi-arrow-left" variant="text" @click="$emit('back')">返回看板</v-btn>
       <header class="feature-heading">
@@ -14,7 +14,7 @@
       </header>
       <div class="feature-body"><slot /></div>
     </div>
-  </main>
+  </v-main>
 </template>
 
 <script setup lang="ts">
