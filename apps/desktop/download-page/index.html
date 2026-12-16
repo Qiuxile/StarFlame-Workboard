@@ -536,7 +536,7 @@
       })()
     </script>
     <script>
-      // Linux 下载同样走多通道测速弹窗：GitHub 代理 5 条 + 七牛 CDN + 主节点 + 备用节点
+      // Linux 下载同样走多通道测速弹窗：GitHub 代理 5 条 + 七牛 CDN（主/备服务器已不再承载安装包）
       (function () {
         var api = window.StarflameDownloadModal
         if (!api || typeof api.mountDownloadModal !== 'function') return

@@ -3,7 +3,7 @@ import { createMainWindow } from './window'
 import { registerAppProtocol } from './protocol'
 import { registerIpcHandlers } from './ipc'
 import { detectStartupNotice } from './startupNotice'
-import { prestartUpdateNode, setupAutoUpdate } from './updater'
+import { setupAutoUpdate } from './updater'
 import { loadUpdateSchedule } from './updateSchedule'
 import { runDevCapture } from './devcapture'
 import { createTray, destroyTray, showMainWindow } from './tray'
@@ -50,8 +50,6 @@ if (!gotLock) {
     // 必须先算好「上一次是不是刚被自动更新过」，再建窗口给渲染进程取
     detectStartupNotice()
     registerIpcHandlers()
-    // 启动即开始更新节点测速：与主窗口加载并行，测速落定后首次检查就用选中的低延迟节点
-    prestartUpdateNode()
     // 先注册悬浮球 IPC 再建主窗口：渲染进程 boot 时立刻推送开关配置，
     // 晚于首次加载注册会让这次推送落空（球要等到用户再拨一次开关才出现）。
     initFloating()

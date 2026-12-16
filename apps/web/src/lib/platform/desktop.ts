@@ -55,22 +55,6 @@ export interface SfStartupNotice {
   to: string
 }
 
-/** 检查更新节点模式：自动测速推荐 / 固定节点 1 / 固定节点 2 */
-export type SfUpdateNodeMode = 'auto' | 'primary' | 'secondary'
-export type SfUpdateNodeId = 'primary' | 'secondary'
-
-/** 主进程当前的更新节点状态（含测速结果与临时换道标记） */
-export interface SfUpdateNodeState {
-  mode: SfUpdateNodeMode
-  preferred: SfUpdateNodeId
-  effective: SfUpdateNodeId
-  latencies: { primary: number | null; secondary: number | null }
-  measuredAt: number
-  degraded: boolean
-  probing: boolean
-  channel: string
-}
-
 /** 每天的一节课程：用于「上课时段暂停静默更新」 */
 export interface SfClassPeriod {
   name: string
@@ -151,10 +135,6 @@ export interface SfDesktopBridge {
     /** 静默自动更新开关（旧版主进程没有这两个方法，调用前先判断） */
     silentAuto?(): Promise<{ silentAutoDownload: boolean }>
     setSilentAuto?(enabled: boolean): Promise<{ silentAutoDownload: boolean }>
-    /** 检查更新节点（旧版主进程没有，调用前先判断） */
-    node?(): Promise<SfUpdateNodeState>
-    setNode?(mode: SfUpdateNodeMode): Promise<SfUpdateNodeState>
-    onNode?(cb: (state: SfUpdateNodeState) => void): () => void
   }
   print: { page(): Promise<void> }
   /** 系统主音量（仅 Windows 桌面端提供；旧版主进程或网页端为 undefined） */

@@ -109,18 +109,25 @@ Linux 通道：
 客户端（v1.2.1 起）优先按这个数字判断有没有新版本，所以**每次发布都必须递增 `APP_VERSION_CODE`**，
 否则显示版本号相同、只是重新构建的包，已安装的设备会认为「已经是最新」而收不到。
 
-发布目录与更新源一致：`https://zy.starflameleap.com/desktop/<channel>/`，即服务器
-`/www/wwwroot/starflame-workboard-web/desktop/<channel>/`。发布步骤：
+更新源与发布目录一致，统一放在七牛 CDN 的稳定目录：`https://zyoss.yanhuoyiyou.cn/download/update/<channel>/`。
+主服务器与备用服务器**不再承载任何安装包与更新清单**（`/desktop/` 只保留下载页本身）。目录里是固定文件名：
+
+- `latest.yml`（Windows，含 `versionCode`） / `latest-linux.yml`（Linux AppImage）
+- 清单所引用的 `StarflameWorkboard-<version>-<versionCode>-<arch>.exe` 及 `*.blockmap`
+
+每次发版只覆盖同名清单与同名安装包，历史版本不在 CDN 留存——回退走 GitHub Release 的历史资产。
+发布步骤：
 
 ```bash
 node apps/desktop/scripts/pack.mjs win10-x64
-# 上传 release/win10-x64/ 下的 exe、zip、latest.yml、*.blockmap 到
-# /www/wwwroot/starflame-workboard-web/desktop/win10-x64/
+# 把 release/win10-x64/ 下的 exe、latest.yml、*.blockmap 上传到七牛
+# download/update/win10-x64/（linux-x64 同理：AppImage + latest-linux.yml）
 ```
 
-官网源站之外，GitHub 与 Gitee 的发行版附件也要**同批上传**：三通道的安装包 `.exe`、统一引导安装器
-`StarflameWorkboard-Setup-<version>-<versionCode>.exe`；**GitHub Release 还必须一并上传三通道便携版 `.zip`**，
-不能让便携版只在官网源站提供。Release 说明的安装包表同时列出便携版下载。
+客户端只有一条更新源（七牛），没有节点切换；CDN 与 GitHub 之外，Gitee 的发行版附件也要**同批上传**：
+三通道的安装包 `.exe`、统一引导安装器 `StarflameWorkboard-Setup-<version>-<versionCode>.exe`；
+**GitHub Release 还必须一并上传三通道便携版 `.zip`**，不能让便携版只在 CDN 提供。
+Release 说明的安装包表同时列出便携版下载。
 
 NSIS 安装包内的 `nsis-require-win7.nsh` / `nsis-require-win10.nsh` 会在安装前校验系统版本，
 不满足时直接提示并中止，避免用户在错误系统上装出打不开的程序。
@@ -224,14 +231,16 @@ debsig-verify StarflameWorkboard-1.4.0-1022-x64.deb
 ## 统一安装引导与下载页
 
 - `build/bootstrap.nsi` + `scripts/build-bootstrap.mjs` → `release/bootstrap/StarflameWorkboard-Setup-<version>.exe`（版本号取自 `apps/desktop/package.json`）
-  （按 `AtLeastWin10` / `RunningX64` 选通道，`NSISdl` 走 http 下载后拉起真正的安装包）；
+  （按 `AtLeastWin10` / `RunningX64` 选通道，用系统自带的 PowerShell/.NET 走 **https** 从七牛下载后拉起真正的安装包）；
 - `download-page/index.html` → 发布为 `https://zy.starflameleap.com/desktop/`。
 
 ```bash
 node apps/desktop/scripts/build-bootstrap.mjs
-# 上传 release/bootstrap/StarflameWorkboard-Setup-<version>.exe 到
-# /www/wwwroot/starflame-workboard-web/desktop/
+# 上传 release/bootstrap/StarflameWorkboard-Setup-<version>.exe 到七牛
+# download/update/<channel>/（与 latest.yml 同目录）与 download/v<version>/windows/
 ```
 
 > `build/bootstrap.nsi` 必须保存为 **UTF-8 带 BOM**（`Unicode true` 要求），否则 makensis 报
-> `Bad text encoding`。`NSISdl` 只能下 http，不能用 https。
+> `Bad text encoding`。NSISdl 只能下 http 且七牛强制跳 https，所以引导安装器改用
+> `powershell -Command "(New-Object Net.WebClient).DownloadFile(...)"` 下载；Win7 未打 TLS1.2 补丁的机器
+> 会失败并提示改用浏览器手动下载。

@@ -533,7 +533,7 @@ Var sfPath           ; 选中项对应的目标目录
   ; --- 安装后自检 ---
   ; 主程序缺失说明这一步前面（解压/覆盖）出过错，明确提示，避免只留下一个空目录。
   ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "安装似乎没有完成：$INSTDIR\${APP_EXECUTABLE_FILENAME} 不存在。$\r$\n请到 https://zy.yanhuoyiyou.cn/desktop/ 下载安装包重新安装（覆盖安装不会丢失数据）。" /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "安装似乎没有完成：$INSTDIR\${APP_EXECUTABLE_FILENAME} 不存在。$\r$\n请到 https://zy.starflameleap.com/desktop/ 下载安装包重新安装（覆盖安装不会丢失数据）。" /SD IDOK
   ${EndIf}
 !macroend
 

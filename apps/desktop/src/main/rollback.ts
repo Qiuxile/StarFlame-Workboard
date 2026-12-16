@@ -7,18 +7,85 @@ import { getMainWindow } from './window'
 import { setQuitting } from './appState'
 
 /**
- * 历史版本回退：从更新源下载指定版本的安装包并启动它。
+ * 历史版本回退：从 GitHub Release 历史版本资产下载安装包并启动它。
  *
- * electron-builder 的 artifactName 是 StarflameWorkboard-<version>-<arch>.exe，
- * 所有历史版本都平铺在 <UPDATE_BASE_URL>/<channel>/ 下，因此回退只需要拼 URL。
+ * 主服务器与备用服务器不再承载安装包，七牛 CDN 只保留最新版更新清单，
+ * 因此历史版本统一从 GitHub Release（tag 为 v<version>）的资产里找：
+ * 资产名形如 StarflameWorkboard-<version>-<build>-<arch>.exe，按通道后缀匹配。
  */
-const UPDATE_BASE_URL = 'https://zy.starflameleap.com/desktop'
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/StarFlame-Studio/StarFlame-Workboard/releases/tags/v'
 
-/** 通道 → 安装包架构后缀（与 electron-builder.config.cjs 里的 ch.arch 对应） */
+/** 通道 → 安装包架构后缀：win7 用 win7-ia32 与 win10 的 ia32 区分 */
 const CHANNEL_ARCH: Record<string, string> = {
-  'win7-ia32': 'ia32',
+  'win7-ia32': 'win7-ia32',
   'win10-x64': 'x64',
   'win10-ia32': 'ia32',
+}
+
+interface GithubAsset {
+  name?: unknown
+  browser_download_url?: unknown
+}
+
+function assetUrlFromRelease(payload: unknown, version: string, suffix: string): string | null {
+  const assets = (payload as { assets?: unknown } | null)?.assets
+  if (!Array.isArray(assets)) return null
+  const escapedVersion = version.replace(/\./g, '\\.')
+  // win10-ia32 的资产名是 ...-<build>-ia32.exe；win7 的是 ...-<build>-win7-ia32.exe，
+  // 必须用完整正则区分，不能只判断 endsWith('-ia32.exe')
+  const pattern = new RegExp('^StarflameWorkboard-' + escapedVersion + '-\\d+-' + suffix + '\\.exe$')
+  for (const asset of assets as GithubAsset[]) {
+    if (typeof asset?.name === 'string' && pattern.test(asset.name) && typeof asset.browser_download_url === 'string') {
+      return asset.browser_download_url
+    }
+  }
+  return null
+}
+
+/** 查 GitHub Release 的资产列表，取出对应版本的安装包地址 */
+function resolveReleaseAsset(version: string, suffix: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const request = net.request({ method: 'GET', url: GITHUB_RELEASE_API + encodeURIComponent(version) })
+    request.setHeader('Accept', 'application/vnd.github+json')
+    request.setHeader('User-Agent', 'StarflameWorkboard')
+    let body = ''
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      request.abort()
+      reject(new Error('连接 GitHub 超时，请检查网络后重试'))
+    }, HEAD_TIMEOUT_MS)
+    const done = (fn: () => void): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      fn()
+    }
+    request.on('response', (response) => {
+      const status = response.statusCode
+      response.on('data', (chunk: Buffer) => {
+        body += chunk.toString('utf8')
+      })
+      response.on('end', () => {
+        done(() => {
+          if (!(status >= 200 && status < 300)) {
+            reject(new Error('该版本暂未提供安装包（GitHub HTTP ' + status + '）'))
+            return
+          }
+          try {
+            const url = assetUrlFromRelease(JSON.parse(body), version, suffix)
+            if (url) resolve(url)
+            else reject(new Error('该版本暂未提供安装包'))
+          } catch {
+            reject(new Error('读取 GitHub 发行版信息失败'))
+          }
+        })
+      })
+    })
+    request.on('error', (err) => done(() => reject(new Error(errorMessage(err)))))
+    request.end()
+  })
 }
 
 const HEAD_TIMEOUT_MS = 15000
@@ -156,13 +223,12 @@ export async function rollbackToVersion(version: string): Promise<RollbackResult
   const arch = CHANNEL_ARCH[CHANNEL]
   if (!arch) return { ok: false, message: '当前发行通道不支持回退版本' }
 
-  const name = 'StarflameWorkboard-' + version + '-' + arch + '.exe'
-  const url = UPDATE_BASE_URL + '/' + CHANNEL + '/' + name
   const dir = join(app.getPath('temp'), 'starflame-rollback')
-  const file = join(dir, name)
-
   busy = true
   try {
+    const url = await resolveReleaseAsset(version, arch)
+    const name = url.split('/').pop() ?? ('StarflameWorkboard-' + version + '-' + arch + '.exe')
+    const file = join(dir, name)
     const total = await headSize(url)
     mkdirSync(dir, { recursive: true })
     if (existsSync(file)) {
