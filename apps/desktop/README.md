@@ -87,6 +87,17 @@ node apps/desktop/scripts/pack.mjs all
 
 > 注意：DSH 环境会注入 `ELECTRON_RUN_AS_NODE=1`，直接跑 electron 会退化成纯 Node 进程。
 > 用脚本调用时务必删除该变量（`delete env.ELECTRON_RUN_AS_NODE`）。
+### 安装包体积
+
+`electron-builder.config.cjs` 里默认按「体积优先」配置，win10-x64 实测安装包 103.1MB → 95.9MB（便携 zip 127.6MB → 117.6MB）：
+
+- `electronLanguages: ['zh-CN', 'zh-TW', 'en-US']`：Electron 默认会把全部 55 种 `locales/*.pak` 打进包里（解包后约 41MB），只保留三份后解包目录从 288MB 降到 249MB；
+- `compression: 'maximum'`：app 文件用 7z 最高档压缩（NSIS 自身仍是 zlib），单通道打包时间从约 6 分钟涨到约 20 分钟；
+- `files` 不再包含 `build/icon.ico`（图标已经走 `extraResources`，避免 asar 里再存一份）。
+
+内嵌的 50 张壁纸（`renderer/wallpapers/gallery`，约 15MB）与 `vk_swiftshader.dll` 等软件渲染组件**保留**：
+壁纸要保证断网也能用，软渲染是无硬件加速老机器/虚拟机的渲染兜底。要再压体积需要单独决策（壁纸改在线加载约省 15MB）。
+
 
 ## 产物与发布
 
