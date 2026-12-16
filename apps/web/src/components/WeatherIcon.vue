@@ -8,7 +8,9 @@
     aria-hidden="true"
     focusable="false"
   >
-    <path :d="path" fill="currentColor" />
+    <g :transform="`translate(${GLYPH_OFFSET_X} ${GLYPH_OFFSET_Y})`">
+      <path :d="path" fill="currentColor" />
+    </g>
   </svg>
 </template>
 
@@ -35,6 +37,14 @@ const sizePx = computed(() => {
   const n = Number(props.size)
   return Number.isFinite(n) ? `${n}px` : String(props.size)
 })
+
+/**
+ * 这批路径来自图标字体的字形网格，整体比 24×24 视口偏低约 3 个单位：
+ * 不修正时云下的雨滴、雪花、温度计水银球等底部笔画会被 viewBox 裁掉（卡片/胶囊上显示不全）。
+ * 这里统一平移，使全部图标落在 0–24 之内并大致居中；平移量由各图标 bbox 并集算出。
+ */
+const GLYPH_OFFSET_X = 0.98
+const GLYPH_OFFSET_Y = -2.92
 
 const path = computed(
   () => WEATHER_ICON_PATHS[props.icon] ?? WEATHER_ICON_PATHS['mdi-weather-cloudy'] ?? '',
