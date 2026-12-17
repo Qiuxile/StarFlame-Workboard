@@ -10,7 +10,7 @@
     <canvas
       ref="canvasRef"
       class="whiteboard-canvas"
-      :class="{ 'is-idle': !started || disabled }"
+      :class="{ 'is-idle': !ready || !started || disabled }"
       @pointercancel="onPointerUp"
       @pointerdown="onPointerDown"
       @lostpointercapture="onLostCapture"
@@ -19,14 +19,14 @@
     />
     <div v-if="readOnly" class="whiteboard-readonly">当前为只读模式</div>
 
-    <div v-if="!started && !disabled" class="whiteboard-start">
+    <div v-if="ready && !started && !disabled" class="whiteboard-start">
       <button class="wb-start-btn" type="button" @click="started = true">
         <v-icon icon="mdi-pencil" size="16" />
         <span>开始书写</span>
       </button>
     </div>
 
-    <div v-if="!disabled" class="whiteboard-tools" @pointerdown.stop @pointerup.stop>
+    <div v-if="ready && !disabled" class="whiteboard-tools" @pointerdown.stop @pointerup.stop>
       <button class="wb-btn" :class="{ 'is-on': tool === 'pen' }" title="画笔" type="button" @click="tool = 'pen'">
         <v-icon icon="mdi-pencil" size="16" />
       </button>
@@ -105,6 +105,8 @@ const widthRatio = ref(THIN)
 const strokeCount = ref(0)
 /** 是否已点「开始书写」：不持久化，刷新后重新出现，避免误触 */
 const started = ref(false)
+/** 数据是否已从 IndexedDB 读完：读完前不开放交互，避免新笔画被初始化的读结果覆盖 */
+const ready = ref(false)
 const canUndo = ref(false)
 /** 写入失败（IndexedDB 配额等）时提示，不能假装保存成功 */
 const saveFailed = ref(false)
@@ -313,6 +315,13 @@ async function persist(): Promise<void> {
 
 /** 中断当前绘制：切后台、失焦、指针取消时调用，避免状态卡死 */
 function cancelDrawing(): void {
+  // 橡皮擦已经删掉的笔画必须生成撤销记录：否则数据已改、却无法撤销
+  if (erasing && erased.length) {
+    actions.push({ type: 'erase', items: erased })
+    dirty = true
+    persistHistory()
+    void persist()
+  }
   drawing = null
   erasing = false
   activePointerId = null
@@ -320,7 +329,7 @@ function cancelDrawing(): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
-  if (props.disabled || !started.value) return
+  if (props.disabled || !ready.value || !started.value) return
   if (activePointerId !== null) return
   const canvas = canvasRef.value
   if (!canvas) return
@@ -484,12 +493,14 @@ watch(() => props.disabled, (disabled) => {
 })
 
 watch(() => props.cardKey, async (key) => {
+  ready.value = false
   await persist()
   doc = await loadWhiteboard(key)
   actions = await loadHistory(key)
   canUndo.value = actions.length > 0
   strokeCount.value = doc.strokes.length
   redraw()
+  ready.value = true
 })
 
 onMounted(async () => {
@@ -501,6 +512,7 @@ onMounted(async () => {
   canUndo.value = actions.length > 0
   strokeCount.value = doc.strokes.length
   redraw()
+  ready.value = true
   ro = new ResizeObserver(() => resizeCanvas())
   if (wrapRef.value) ro.observe(wrapRef.value)
 })

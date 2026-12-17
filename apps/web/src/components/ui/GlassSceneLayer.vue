@@ -40,6 +40,9 @@ function mount(): void {
 // 上下文丢了先自动重建一次（例如切后台、GPU 重置），还不行就保持回退
 watch(liquidGlassRenderer, async (mode) => {
   if (mode === 'svg') {
+    // 切到 SVG 前必须先销毁旧的 WebGL 场景，否则滚动/尺寸/可见性监听和上下文会残留
+    dispose?.()
+    dispose = null
     sceneStatus.value = 'forced-svg'
     sceneFailed.value = true
     return

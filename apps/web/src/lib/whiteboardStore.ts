@@ -58,6 +58,8 @@ export const MAX_STROKES = 500
 export const MAX_POINTS_PER_STROKE = 2000
 /** 文档序列化后的字节上限（超出时同样丢最早的笔画） */
 export const MAX_DOC_BYTES = 512 * 1024
+/** 删除墓碑上限：反复擦除不能让 deleted 无限增长 */
+export const MAX_DELETED = 1000
 
 export function emptyDoc(): WhiteboardDoc {
   return { generation: 0, revision: 0, strokes: [], deleted: [], updatedAt: 0 }
@@ -276,7 +278,9 @@ export function docBytes(doc: WhiteboardDoc): number {
 export function trimDoc(doc: WhiteboardDoc): WhiteboardDoc {
   let strokes = doc.strokes
   if (strokes.length > MAX_STROKES) strokes = strokes.slice(strokes.length - MAX_STROKES)
-  let next = strokes === doc.strokes ? doc : { ...doc, strokes }
+  let deleted = doc.deleted
+  if (deleted.length > MAX_DELETED) deleted = deleted.slice(deleted.length - MAX_DELETED)
+  let next = strokes === doc.strokes && deleted === doc.deleted ? doc : { ...doc, strokes, deleted }
   while (next.strokes.length > 1 && docBytes(next) > MAX_DOC_BYTES) {
     next = { ...next, strokes: next.strokes.slice(1) }
   }
