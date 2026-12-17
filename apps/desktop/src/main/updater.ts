@@ -1,21 +1,17 @@
+import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
-import { statfs } from 'node:fs/promises'
+import { chmod, copyFile, rename, statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, powerMonitor } from 'electron'
 import { autoUpdater, type UpdateInfo } from 'electron-updater'
-import { APP_VERSION_CODE } from './env'
+import { APP_VERSION_CODE, CHANNEL } from './env'
 import { getMainWindow } from './window'
 import { resetUpdatePopupDismissal, showUpdatePopup } from './updatePopup'
 import { readJson, writeJson } from './store'
 import { setQuitting } from './appState'
-import {
-  currentUpdateFeed,
-  ensureUpdateNodeReady,
-  initUpdateNode,
-  noteUpdateNodeFailure,
-  setUpdateNodeListener,
-  stopUpdateNode,
-} from './updateNode'
+import { updateFeedUrl } from './updateFeed'
+import { downloadParallel, updateCachePath, warmUpUpdateUrl } from './updateDownloader'
+import { speedTestMainChannels } from './updateChannels'
 import {
   evaluateUpdateWindow,
   setUpdateScheduleChangeListener,
@@ -161,10 +157,6 @@ let stallTimer: ReturnType<typeof setTimeout> | null = null
 /** 上课时段推迟更新的定时器：到点再检查一次闸门 */
 let pauseTimer: ReturnType<typeof setTimeout> | null = null
 let statusListener: ((next: UpdateStatus) => void) | null = null
-/** 已经为当前这次检查换过节点：避免两个都挂时来回切换、反复重试 */
-let failoverRetried = false
-/** 已经为当前这轮下载换过节点：避免一次失败里重复换道 */
-let downloadFailoverUsed = false
 /** 当前这轮下载失败已经处理过：error 事件与 downloadUpdate() 的 reject 只处理一次 */
 let downloadFailureHandled = false
 
@@ -176,6 +168,10 @@ let installStarted = false
 let immediateUpdate = false
 let retries = 0
 let currentPercent = -1
+
+/** 并行下载好的安装包：有值时安装阶段直接运行它，不再走 electron-updater 的临时文件 */
+let pendingInstaller: { path: string; version: string } | null = null
+let downloadCancel: AbortController | null = null
 
 let logPath = ''
 
@@ -367,35 +363,150 @@ function maybeDownload(version?: string, manual = false): void {
   void startDownload(manual)
 }
 
-/**
- * 下载阶段的失败统一处理：先尝试临时换到另一节点，重新检查后从新节点下载。
- *
- * 下载地址是检查时 electron-updater 抓下来的快照（updateInfoAndProvider），
- * 只 setFeedURL 不会改已经开始的下载，所以换道后必须重新 checkForUpdates，
- * 让下一次下载基于新节点的清单重新开始。
- */
+/** 下载阶段失败：记录原因并排一次重试 */
 function onDownloadFailure(message: string): void {
   if (downloadFailureHandled) return
   downloadFailureHandled = true
   downloading = false
   disarmStallTimer()
+  // 取消还在进行的并行下载，避免它在错误提示后继续占带宽
+  downloadCancel?.abort()
+  downloadCancel = null
   push({ state: 'error', message })
-  if (downloadFailoverUsed) {
-    scheduleRetry()
-    return
+  scheduleRetry()
+}
+
+/**
+ * 拿当前更新信息里的安装包地址与校验信息。
+ *
+ * Windows 取 .exe 安装包，Linux 只在 AppImage 运行时取 .AppImage（deb 版交给系统包管理器）。
+ * 只有检查成功后 electron-updater 才有 updateInfoAndProvider；拿不到就回退标准下载。
+ */
+function resolveInstallerTarget(): { url: string; fileName: string; total: number; sha512?: string; version: string } | null {
+  const useAppImage = process.platform === 'linux' && APPIMAGE_PATH !== ''
+  if (process.platform !== 'win32' && !useAppImage) return null
+  if (process.env.SF_UPDATE_PARALLEL === '0') return null
+  const holder = autoUpdater as unknown as {
+    updateInfoAndProvider?: {
+      info: UpdateInfo
+      provider: { resolveFiles?: (info: UpdateInfo) => Array<{ url: URL; info: { size?: number; sha512?: string } }> }
+    } | null
   }
-  const alt = noteUpdateNodeFailure('download')
-  if (!alt) {
-    scheduleRetry()
-    return
+  const snapshot = holder.updateInfoAndProvider
+  if (!snapshot?.info || typeof snapshot.provider?.resolveFiles !== 'function') return null
+  try {
+    const files = snapshot.provider.resolveFiles(snapshot.info)
+    const wanted = useAppImage ? '.appimage' : '.exe'
+    const picked = files.find((f) => f.url.pathname.toLowerCase().endsWith(wanted))
+    if (!picked) return null
+    const fileName = picked.url.pathname.split('/').pop() || `StarflameWorkboard-${snapshot.info.version}${wanted}`
+    const total = Number(picked.info?.size ?? 0)
+    return {
+      url: picked.url.toString(),
+      fileName,
+      total,
+      sha512: typeof picked.info?.sha512 === 'string' ? picked.info.sha512 : undefined,
+      version: snapshot.info.version,
+    }
+  } catch {
+    return null
   }
-  downloadFailoverUsed = true
-  log('warn', `下载更新失败（${message}），已临时切到${alt === 'primary' ? '节点 1' : '节点 2'}，重新检查后重试下载`)
-  applyUpdateFeed()
-  setTimeout(() => {
-    downloadFailureHandled = false
-    void checkForUpdates()
-  }, 500)
+}
+
+/** 发现新版本后提前和 CDN 握手，让真正下载时少付一次建连时间 */
+function warmUpFeed(): void {
+  const target = resolveInstallerTarget()
+  if (target) warmUpUpdateUrl(target.url)
+}
+
+/**
+ * 优先走多通道并行下载：先并发测速五个主通道，从最快的一个开始下载。
+ * 任一通道失败就换下一个更慢的主通道，五个全部失败/超时才用七牛云备用通道。
+ * 成功则直接进入安装流程并返回 true；全部失败只记日志并返回 false，
+ * 让调用方回退到 electron-updater 的标准下载，保证更新不会因为加速而彻底失败。
+ */
+async function tryParallelDownload(): Promise<boolean> {
+  const target = resolveInstallerTarget()
+  if (!target) return false
+  const destination = updateCachePath(target.fileName)
+  // 临时目录空间不够就别再照样下一个 100MB 的包，交给 electron-updater 自己的流程处理
+  try {
+    const info = await statfs(dirname(destination))
+    const freeBytes = Number(info.bavail) * Number(info.bsize)
+    if (freeBytes < target.total * 1.2) {
+      log('warn', `临时目录剩余 ${Math.round(freeBytes / 1048576)}MB，不足以并行下载 ${target.fileName}`)
+      return false
+    }
+  } catch {
+    // 拿不到分区信息就继续下载
+  }
+  downloadCancel = new AbortController()
+  const signal = downloadCancel.signal
+  const startedAt = Date.now()
+  try {
+    // 测速五个主通道：延迟最低的排最前，失败的排最后
+    const probes = await speedTestMainChannels(target.version, target.fileName, { signal })
+    const reachable = probes.filter((p) => p.latencyMs != null)
+    for (const probe of probes) {
+      log(
+        'info',
+        probe.latencyMs == null
+          ? `更新通道 ${probe.channel.label} 连接失败或超时`
+          : `更新通道 ${probe.channel.label} 测速 ${probe.latencyMs}ms`,
+      )
+    }
+    const candidates: Array<{ label: string; url: string }> = reachable.map((p) => ({
+      label: p.channel.label,
+      url: p.url,
+    }))
+    // 五个主通道全挂（或测速后全部下不动）才走七牛云
+    candidates.push({ label: '七牛云（备用）', url: target.url })
+    if (reachable.length === 0) {
+      log('warn', '五个主下载通道全部连接失败或超时，改用备用通道（七牛云）下载')
+    } else {
+      log('info', `测速完成，从最快的通道 ${reachable[0].channel.label} 开始下载 ${target.fileName}（${Math.round(target.total / 1048576)}MB）`)
+    }
+    for (const candidate of candidates) {
+      if (signal.aborted) return false
+      log('info', `开始从 ${candidate.label} 并行下载 ${target.fileName}`)
+      try {
+        const file = await downloadParallel({
+          url: candidate.url,
+          destination,
+          total: target.total,
+          sha512: target.sha512,
+          signal,
+          onProgress: (percent) => {
+            currentPercent = percent
+            armStallTimer()
+            push({ state: 'downloading', percent })
+          },
+        })
+        const seconds = Math.max(0.1, (Date.now() - startedAt) / 1000)
+        log(
+          'info',
+          `通道 ${candidate.label} 下载完成，用时 ${seconds.toFixed(1)}s，均速 ${Math.round(target.total / 1048576 / seconds)}MB/s`,
+        )
+        pendingInstaller = { path: file, version: target.version }
+        retries = 0
+        downloadFailureHandled = false
+        push({ state: 'downloaded', version: target.version })
+        scheduleInstall(target.version, immediateUpdate, immediateUpdate)
+        immediateUpdate = false
+        return true
+      } catch (err) {
+        if (signal.aborted) return false
+        log('warn', `通道 ${candidate.label} 下载失败：${errorMessage(err)}`)
+      }
+    }
+    log('warn', '五个主通道与七牛云备用通道均下载失败，回退到标准下载')
+    return false
+  } catch (err) {
+    if (!signal.aborted) log('warn', `并行下载不可用，回退到标准下载：${errorMessage(err)}`)
+    return false
+  } finally {
+    downloadCancel = null
+  }
 }
 
 /** 主动下载（autoDownload 之外再兜一层，某些代理/镜像配置下不会自动触发） */
@@ -410,6 +521,9 @@ async function startDownload(manual = false): Promise<void> {
   currentPercent = -1
   downloadFailureHandled = false
   armStallTimer()
+  if (await tryParallelDownload()) return
+  // 并行下载失败（Linux AppImage / 服务端不支持 Range / 校验失败等）时走标准下载
+  if (!downloading) return
   try {
     await autoUpdater.downloadUpdate()
   } catch (err) {
@@ -474,6 +588,25 @@ async function hasEnoughDiskSpace(): Promise<{ ok: boolean; freeMb: number; inst
   }
 }
 
+/** 启动安装器/新版应用后退出当前进程；安装器起不来时恢复状态并排一次重试 */
+function launchInstallerThenQuit(executable: string, args: string[], label: string): void {
+  const child = spawn(executable, args, { detached: true, stdio: 'ignore' })
+  child.once('spawn', () => {
+    log('info', `已启动${label}：${executable} ${args.join(' ')}`)
+    pendingInstaller = null
+    setTimeout(() => app.quit(), 800)
+  })
+  child.once('error', (err) => {
+    installStarted = false
+    setQuitting(false)
+    pendingInstaller = null
+    log('error', `启动${label}失败：${errorMessage(err)}`)
+    push({ state: 'error', message: errorMessage(err) })
+    scheduleRetry()
+  })
+  child.unref()
+}
+
 async function performInstall(version?: string): Promise<void> {
   log('info', `开始静默安装 v${version ?? status.version ?? '?'}`)
   const space = await hasEnoughDiskSpace()
@@ -492,7 +625,25 @@ async function performInstall(version?: string): Promise<void> {
   try {
     // 先标记退出：否则「关闭即收进托盘」的逻辑会把退出拦下来
     setQuitting(true)
-    autoUpdater.quitAndInstall(process.platform === 'linux' ? false : true, true)
+    if (pendingInstaller && existsSync(pendingInstaller.path)) {
+      if (process.platform === 'win32') {
+        // 并行下载好的安装包不经过 electron-updater，用与 quitAndInstall 相同的静默参数启动
+        launchInstallerThenQuit(pendingInstaller.path, ['--updated', '/S', '--force-run'], '安装程序')
+      } else if (process.platform === 'linux' && APPIMAGE_PATH) {
+        // AppImage：原地替换正在运行的镜像文件，再拉起新版本（运行中的旧进程不受影响）
+        const target = APPIMAGE_PATH
+        const staged = `${target}.new`
+        await copyFile(pendingInstaller.path, staged)
+        await chmod(staged, 0o755)
+        await rename(staged, target)
+        log('info', `已替换 AppImage：${target}`)
+        launchInstallerThenQuit(target, [], '新版本 AppImage')
+      } else {
+        autoUpdater.quitAndInstall(false, true)
+      }
+    } else {
+      autoUpdater.quitAndInstall(process.platform === 'linux' ? false : true, true)
+    }
   } catch (err) {
     installStarted = false
     setQuitting(false)
@@ -525,27 +676,15 @@ function scheduleRetry(): void {
 }
 
 /**
- * 每次检查更新前把 feed 指向当前生效节点。
- * electron-updater 启动时会从 app-update.yml 读默认源，这里按「检查更新节点」设置覆盖；
- * 节点切换后不需要重启，下一次检查立即走新源。
+ * 每次检查更新前把 feed 指向七牛稳定更新目录。
+ * electron-updater 启动时会从 app-update.yml 读默认源，这里显式覆盖，避免旧配置残留。
  */
 function applyUpdateFeed(): void {
   try {
-    autoUpdater.setFeedURL({ provider: 'generic', url: currentUpdateFeed() })
+    autoUpdater.setFeedURL({ provider: 'generic', url: updateFeedUrl(CHANNEL) })
   } catch (err) {
     log('warn', `设置更新源失败：${errorMessage(err)}`)
   }
-}
-
-/**
- * 应用一启动（whenReady）就调用：在创建主窗口之前先把两个更新节点的测速发出去，
- * 让「启动 → 测速 → 选延迟更低的节点 → 检查更新」这一串尽早开始。
- * 必须与 setupAutoUpdate 的前置条件保持一致（打包正式版、非 deb 安装）。
- */
-export function prestartUpdateNode(): void {
-  if (!app.isPackaged) return
-  if (!AUTO_UPDATE_SUPPORTED) return
-  initUpdateNode()
 }
 
 /** 只在打包后的正式版本启用；开发态没有 app-update.yml，检查会直接报错 */
@@ -561,12 +700,6 @@ export function setupAutoUpdate(): void {
   disableSignatureCheck()
   prefs = readUpdatePrefs()
   log('info', prefs.silentAutoDownload ? '静默自动更新：开启' : '静默自动更新：关闭（只提示，不自动下载）')
-  // 「检查更新节点」：启动即测速选节点；之后检查更新都走它，设置页变化会推给渲染进程
-  initUpdateNode()
-  setUpdateNodeListener((nodeState) => {
-    const win = getMainWindow()
-    if (win && !win.isDestroyed()) win.webContents.send('sf:update:node', nodeState)
-  })
   setUpdateScheduleLogger((level, message) => log(level, message))
   setUpdateScheduleChangeListener(() => onScheduleChanged())
   // 全静默链路：自动检查 → 自动下载 → 自动静默安装 → 自动重启
@@ -601,14 +734,13 @@ export function setupAutoUpdate(): void {
   })
   autoUpdater.on('update-available', (info) => {
     checking = false
-    failoverRetried = false
     push({ state: 'available', version: info.version })
+    warmUpFeed()
     maybeDownload(info.version, immediateUpdate)
   })
   autoUpdater.on('update-not-available', (info) => {
     checking = false
     retries = 0
-    failoverRetried = false
     push({ state: 'not-available', version: info.version })
   })
   autoUpdater.on('download-progress', (p) => {
@@ -618,7 +750,6 @@ export function setupAutoUpdate(): void {
   })
   autoUpdater.on('update-downloaded', (info) => {
     retries = 0
-    downloadFailoverUsed = false
     downloadFailureHandled = false
     push({ state: 'downloaded', version: info.version })
     scheduleInstall(info.version, immediateUpdate, immediateUpdate)
@@ -630,8 +761,8 @@ export function setupAutoUpdate(): void {
     const wasDownloading = downloading
     log('error', message)
     checking = false
-    // 检查阶段失败由 checkForUpdates 的 catch 统一处理（含超时换节点），
-    // 下载阶段失败走统一的换节点/重试处理，安装阶段错误只排一次重试。
+    // 检查阶段失败由 checkForUpdates 的 catch 统一处理，
+    // 下载阶段失败走统一的重试处理，安装阶段错误只排一次重试。
     if (wasDownloading) {
       onDownloadFailure(message)
     } else {
@@ -642,8 +773,7 @@ export function setupAutoUpdate(): void {
     }
   })
 
-  // 启动即检查一次：checkForUpdates 内部会 await ensureUpdateNodeReady()，
-  // 等启动测速选出延迟更低的节点后才真正发起请求；之后每 5 分钟轮询
+  // 启动即检查一次，之后每 5 分钟轮询
   void checkForUpdates()
   intervalTimer = setInterval(() => {
     void checkForUpdates()
@@ -666,7 +796,8 @@ export function stopAutoUpdate(): void {
   if (spaceTimer) clearTimeout(spaceTimer)
   if (pauseTimer) clearTimeout(pauseTimer)
   disarmStallTimer()
-  stopUpdateNode()
+  downloadCancel?.abort()
+  downloadCancel = null
   intervalTimer = null
   installTimer = null
   retryTimer = null
@@ -685,8 +816,7 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   checking = true
   downloadFailureHandled = false
   try {
-    // 首次检查等启动测速落定；之后每次检查都把 feed 对齐到当前生效节点
-    await ensureUpdateNodeReady()
+    // 每次检查都把 feed 对齐到固定的更新源
     applyUpdateFeed()
     const pending = autoUpdater.checkForUpdates()
     // 超时后这次请求仍可能最终失败并 reject：先兜住，避免「未处理的 Promise 拒绝」
@@ -707,19 +837,6 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     if (timedOut) resetUpdaterCheckInFlight()
     checking = false
     push({ state: 'error', message: errorMessage(err) })
-    // 检查阶段失败多半是当前节点连不上：临时切到另一节点再试一次。
-    // 每次检查只切一次（failoverRetried），两个节点都挂时不会来回跳。
-    const alt = noteUpdateNodeFailure()
-    if (alt && !failoverRetried) {
-      failoverRetried = true
-      log('warn', `检查更新失败（${errorMessage(err)}），已临时切到${alt === 'primary' ? '节点 1' : '节点 2'}，重试一次`)
-      applyUpdateFeed()
-      setTimeout(() => {
-        failoverRetried = false
-        void checkForUpdates()
-      }, 500)
-      return status
-    }
     scheduleRetry()
   }
   return status

@@ -126,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import type { ExamItem, SubjectInfo } from '@starflame/shared'
 import { deleteData, getData, patchData, postData } from '@/lib/api'
 import { navigate, type PageName } from '@/lib/nav'
@@ -234,6 +234,14 @@ async function loadConfigs(): Promise<void> {
     loading.value = false
   }
 }
+
+// 后台或别的设备改了设置后，ExamBoardHost 会刷新 examLinkage.settings，这里跟着回填卡片
+watch(
+  () => examLinkage.settings,
+  (settings) => {
+    linkageSettings.value = { ...(settings ?? {}) }
+  },
+)
 
 /** 联动设置改动：立即写回设置（一体机进云端，其他设备只存本机），并同步给时间轴监视器 */
 function onLinkageUpdate(key: string, value: unknown): void {

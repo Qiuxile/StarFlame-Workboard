@@ -34,8 +34,9 @@ Unicode true
   !define PACKAGE_VERSION "${APP_VERSION}"
 !endif
 !define APP_PUBLISHER "焰火工作室"
-; NSISdl 只支持 http（不支持 https），静态下载目录两者都监听
-!define BASE_URL "http://zy.yanhuoyiyou.cn/desktop"
+; 安装包统一放在七牛 CDN 的稳定更新目录（主服务器/备用服务器不再承载应用包体）
+!define BASE_URL "https://zyoss.yanhuoyiyou.cn/download/update"
+!define DOWNLOAD_PAGE "https://zy.starflameleap.com/desktop/"
 
 Name "${APP_NAME} 安装引导"
 OutFile "bootstrap-out.exe"
@@ -172,16 +173,18 @@ Section "下载安装包"
   DetailPrint "匹配通道：$TargetChannel"
   DetailPrint "下载地址：$DownloadUrl"
 
-  NSISdl::download /TIMEOUT=30000 "$DownloadUrl" "$INSTDIR\$TargetFile"
-  Pop $0
-  ${If} $0 != "success"
-    DetailPrint "首次下载未完成（$0），正在用更长超时重试…"
-    NSISdl::download /TIMEOUT=120000 "$DownloadUrl" "$INSTDIR\$TargetFile"
-    Pop $0
+  ; NSISdl 只支持 http，而 Qiniu CDN 强制跳转 https，这里改用系统自带的 PowerShell/.NET 下载。
+  ; Win7 自带 PowerShell 2.0：设置 TLS1.2 在新系统上生效，旧系统枚举不存在时直接下载（由服务器决定协商结果）。
+  StrCpy $0 "0"
+  ExecWait "powershell -NoProfile -ExecutionPolicy Bypass -Command $\"$$ProgressPreference='SilentlyContinue'; try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}; (New-Object Net.WebClient).DownloadFile('$DownloadUrl','$INSTDIR\$TargetFile'); exit 0$\"" $0
+  ${If} $0 != 0
+    DetailPrint "首次下载未完成，正在重试…"
+    Delete "$INSTDIR\$TargetFile"
+    ExecWait "powershell -NoProfile -ExecutionPolicy Bypass -Command $\"$$ProgressPreference='SilentlyContinue'; try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}; (New-Object Net.WebClient).DownloadFile('$DownloadUrl','$INSTDIR\$TargetFile'); exit 0$\"" $0
   ${EndIf}
 
-  ${If} $0 != "success"
-    MessageBox MB_ICONSTOP "安装包下载失败：$0$\r$\n$\r$\n请检查网络后重试，或访问 https://zy.yanhuoyiyou.cn/desktop/ 手动下载。$\r$\n$\r$\n发布者：${APP_PUBLISHER}"
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "安装包下载失败。$\r$\n$\r$\n请检查网络后重试，或访问 ${DOWNLOAD_PAGE} 手动下载。$\r$\n$\r$\n发布者：${APP_PUBLISHER}"
     Abort
   ${EndIf}
 

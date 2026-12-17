@@ -65,7 +65,10 @@ module.exports = {
   electronVersion: ch.electronVersion,
   // 每个通道独立输出目录，避免 ia32 产物互相覆盖
   directories: { output: 'release/' + channel, buildResources: 'build' },
-  files: ['dist/**/*', 'package.json', 'build/icon.ico'],
+  // 只带主进程产物与 package.json；图标走 extraResources，不再重复进 asar
+  files: ['dist/**/*', 'package.json'],
+  // 只保留中英文语言包：默认会打包全部 55 种 locales.pak（约 41MB）
+  electronLanguages: ['zh-CN', 'zh-TW', 'en-US'],
   extraResources: [
     { from: 'renderer', to: 'renderer' },
     isWin ? { from: 'build/icon.ico', to: 'icon.ico' } : { from: 'build/icon.png', to: 'icon.png' },
@@ -74,8 +77,8 @@ module.exports = {
   // 非 Windows 构建机（Linux/macOS）：让 electron-builder 自己下载便携版 Wine 11，
   // 用于编译 NSIS 安装包与生成卸载器；Windows 构建机上完全不使用
   ...(isWin && process.platform !== 'win32' ? { toolsets: { wine: '1.0.1' } } : {}),
-  // normal 在体积上仅比 maximum 大约 8%，但打包速度提升数倍
-  compression: 'normal',
+  // 安装包体积优先：7z 压缩走到 maximum（官方说明 normal 大约大 8%），打包慢几倍但只在发版时跑
+  compression: 'maximum',
   win: {
     icon: 'build/icon.ico',
     target: [

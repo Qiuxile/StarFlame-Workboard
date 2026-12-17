@@ -78,14 +78,6 @@ const api = {
     now: () => ipcRenderer.invoke('sf:update:now'),
     silentAuto: () => ipcRenderer.invoke('sf:update:silent:get') as Promise<{ silentAutoDownload: boolean }>,
     setSilentAuto: (enabled: boolean) => ipcRenderer.invoke('sf:update:silent:set', enabled) as Promise<{ silentAutoDownload: boolean }>,
-    /** 检查更新节点：auto（启动测速自动选）/ primary / secondary */
-    node: () => ipcRenderer.invoke('sf:update:node:get') as Promise<unknown>,
-    setNode: (mode: unknown) => ipcRenderer.invoke('sf:update:node:set', mode) as Promise<unknown>,
-    onNode: (cb: (state: unknown) => void) => {
-      const handler = (_e: unknown, state: unknown): void => cb(state)
-      ipcRenderer.on('sf:update:node', handler)
-      return () => ipcRenderer.removeListener('sf:update:node', handler)
-    },
     setSchedule: (config: unknown) => ipcRenderer.invoke('sf:update:schedule', config) as Promise<boolean>,
     onStatus: (cb: (status: unknown) => void) => {
       const handler = (_e: unknown, status: unknown): void => cb(status)

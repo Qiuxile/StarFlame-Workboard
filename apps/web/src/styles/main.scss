@@ -120,6 +120,18 @@ html.ui-scale-desktop .v-overlay.v-dialog {
   bottom: auto;
 }
 
+/* ===== 考试看板覆盖层：抵消桌面端 zoom =====
+ * 考试看板按 iframe 自身视口（innerWidth/innerHeight）判断分辨率缩放比例（4K → 140%）。
+ * 桌面端 html 的 zoom:1.15 会把 iframe 视口压成 3339×1878，导致看板误判成 2K 档。
+ * 这里把覆盖层按同一倍率除回去，让 iframe 拿到真实视口尺寸；全屏时同样生效。
+ */
+html.ui-scale-desktop .exam-board-overlay {
+  zoom: calc(1 / var(--app-ui-scale));
+  /* 桌面端滚动条占位时 body 宽度会少 10px，这里按未缩放视口锁满，避免 iframe 少一圈 */
+  width: 100vw;
+  height: 100vh;
+}
+
 /* ===== 页面壳高度约束 =====
  * body 是 overflow:hidden，而 Vuetify 的 .v-application__wrap 只有 min-height:100vh。
  * 桌面端有 zoom:1.15 时 100vh 仍按未缩放视口计算（873px > 实际布局高 759px），

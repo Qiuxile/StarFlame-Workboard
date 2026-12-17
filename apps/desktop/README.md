@@ -87,6 +87,17 @@ node apps/desktop/scripts/pack.mjs all
 
 > 注意：DSH 环境会注入 `ELECTRON_RUN_AS_NODE=1`，直接跑 electron 会退化成纯 Node 进程。
 > 用脚本调用时务必删除该变量（`delete env.ELECTRON_RUN_AS_NODE`）。
+### 安装包体积
+
+`electron-builder.config.cjs` 里默认按「体积优先」配置，win10-x64 实测安装包 103.1MB → 95.9MB（便携 zip 127.6MB → 117.6MB）：
+
+- `electronLanguages: ['zh-CN', 'zh-TW', 'en-US']`：Electron 默认会把全部 55 种 `locales/*.pak` 打进包里（解包后约 41MB），只保留三份后解包目录从 288MB 降到 249MB；
+- `compression: 'maximum'`：app 文件用 7z 最高档压缩（NSIS 自身仍是 zlib），单通道打包时间从约 6 分钟涨到约 20 分钟；
+- `files` 不再包含 `build/icon.ico`（图标已经走 `extraResources`，避免 asar 里再存一份）。
+
+内嵌的 50 张壁纸（`renderer/wallpapers/gallery`，约 15MB）与 `vk_swiftshader.dll` 等软件渲染组件**保留**：
+壁纸要保证断网也能用，软渲染是无硬件加速老机器/虚拟机的渲染兜底。要再压体积需要单独决策（壁纸改在线加载约省 15MB）。
+
 
 ## 产物与发布
 
@@ -109,18 +120,37 @@ Linux 通道：
 客户端（v1.2.1 起）优先按这个数字判断有没有新版本，所以**每次发布都必须递增 `APP_VERSION_CODE`**，
 否则显示版本号相同、只是重新构建的包，已安装的设备会认为「已经是最新」而收不到。
 
-发布目录与更新源一致：`https://zy.starflameleap.com/desktop/<channel>/`，即服务器
-`/www/wwwroot/starflame-workboard-web/desktop/<channel>/`。发布步骤：
+更新源与发布目录一致，统一放在七牛 CDN 的稳定目录：`https://zyoss.yanhuoyiyou.cn/download/update/<channel>/`。
+主服务器与备用服务器**不再承载任何安装包与更新清单**（`/desktop/` 只保留下载页本身）。目录里是固定文件名：
+
+- `latest.yml`（Windows，含 `versionCode`） / `latest-linux.yml`（Linux AppImage）
+- 清单所引用的 `StarflameWorkboard-<version>-<versionCode>-<arch>.exe` 及 `*.blockmap`
+
+每次发版只覆盖同名清单与同名安装包，历史版本不在 CDN 留存——回退走 GitHub Release 的历史资产。
+发布步骤：
 
 ```bash
 node apps/desktop/scripts/pack.mjs win10-x64
-# 上传 release/win10-x64/ 下的 exe、zip、latest.yml、*.blockmap 到
-# /www/wwwroot/starflame-workboard-web/desktop/win10-x64/
+# 把 release/win10-x64/ 下的 exe、latest.yml、*.blockmap 上传到七牛
+# download/update/win10-x64/（linux-x64 同理：AppImage + latest-linux.yml）
 ```
 
-官网源站之外，GitHub 与 Gitee 的发行版附件也要**同批上传**：三通道的安装包 `.exe`、统一引导安装器
-`StarflameWorkboard-Setup-<version>-<versionCode>.exe`；**GitHub Release 还必须一并上传三通道便携版 `.zip`**，
-不能让便携版只在官网源站提供。Release 说明的安装包表同时列出便携版下载。
+更新**检查**只有一条清单源（七牛），下载**包体**时先并发测速五个主下载通道
+（GitHub Release 加速代理：`ghfast.top`、`gh-proxy.com`、`ghproxy.cfd`、`gh.nxnow.top`、
+`ghproxy.homeboyc.cn`，见 `src/main/updateChannels.ts`），从延迟最低的可用通道开始下载；
+任一通道失败依次换下一个更慢的主通道，五个全部连接失败/超时（或全部下载失败）才改用
+七牛云备用通道（清单里给出的安装包地址）。
+
+下载走**分片并行下载**（`src/main/updateDownloader.ts`）：把整包切成 4MB 小块，最多 6 条独立 TCP
+连接并行 Range 请求（不走 Chromium HTTP/2 多路复用，避免多片挤在同一条连接上），下载完成后按清单
+sha512 整体校验，再以 `/S --force-run --updated` 静默启动安装包（Linux AppImage 则替换正在运行的
+镜像文件后拉起新版本）；临时目录空间不足（< 1.2 倍包体）或全部通道失败时自动回退到
+electron-updater 的标准单连接下载。`SF_UPDATE_PARALLEL=0` 可强制关闭并行下载用于排查。
+
+CDN 与 GitHub 之外，Gitee 的发行版附件也要**同批上传**：
+三通道的安装包 `.exe`、统一引导安装器 `StarflameWorkboard-Setup-<version>-<versionCode>.exe`；
+**GitHub Release 还必须一并上传三通道便携版 `.zip`**，不能让便携版只在 CDN 提供。
+Release 说明的安装包表同时列出便携版下载。
 
 NSIS 安装包内的 `nsis-require-win7.nsh` / `nsis-require-win10.nsh` 会在安装前校验系统版本，
 不满足时直接提示并中止，避免用户在错误系统上装出打不开的程序。
@@ -224,14 +254,16 @@ debsig-verify StarflameWorkboard-1.4.0-1022-x64.deb
 ## 统一安装引导与下载页
 
 - `build/bootstrap.nsi` + `scripts/build-bootstrap.mjs` → `release/bootstrap/StarflameWorkboard-Setup-<version>.exe`（版本号取自 `apps/desktop/package.json`）
-  （按 `AtLeastWin10` / `RunningX64` 选通道，`NSISdl` 走 http 下载后拉起真正的安装包）；
+  （按 `AtLeastWin10` / `RunningX64` 选通道，用系统自带的 PowerShell/.NET 走 **https** 从七牛下载后拉起真正的安装包）；
 - `download-page/index.html` → 发布为 `https://zy.starflameleap.com/desktop/`。
 
 ```bash
 node apps/desktop/scripts/build-bootstrap.mjs
-# 上传 release/bootstrap/StarflameWorkboard-Setup-<version>.exe 到
-# /www/wwwroot/starflame-workboard-web/desktop/
+# 上传 release/bootstrap/StarflameWorkboard-Setup-<version>.exe 到七牛
+# download/update/<channel>/（与 latest.yml 同目录）与 download/v<version>/windows/
 ```
 
 > `build/bootstrap.nsi` 必须保存为 **UTF-8 带 BOM**（`Unicode true` 要求），否则 makensis 报
-> `Bad text encoding`。`NSISdl` 只能下 http，不能用 https。
+> `Bad text encoding`。NSISdl 只能下 http 且七牛强制跳 https，所以引导安装器改用
+> `powershell -Command "(New-Object Net.WebClient).DownloadFile(...)"` 下载；Win7 未打 TLS1.2 补丁的机器
+> 会失败并提示改用浏览器手动下载。

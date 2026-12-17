@@ -78,27 +78,6 @@
             @update:model-value="toggleSilent"
           />
         </div>
-        <div v-if="supportsUpdateNode" class="how-toggle">
-          <div class="how-toggle-text">
-            <span class="how-toggle-title">检查更新节点</span>
-            <span class="how-toggle-desc">
-              更新清单与安装包从所选节点获取。自动推荐在启动时测两个节点的延迟，选更快的那个；所选节点连不上时临时切到另一节点，恢复后自动切回。
-            </span>
-          </div>
-          <v-select
-            class="node-select"
-            density="compact"
-            hide-details
-            :items="nodeOptions"
-            :loading="nodeBusy"
-            :model-value="nodeMode"
-            @update:model-value="changeNode"
-          />
-        </div>
-        <div v-if="supportsUpdateNode && nodeHint" class="how-row">
-          <v-icon :icon="nodeState?.degraded ? 'mdi-alert-circle-outline' : 'mdi-access-point'" size="16" />
-          <span>{{ nodeHint }}</span>
-        </div>
         <div class="how-row">
           <v-icon icon="mdi-check-circle-outline" size="16" />
           <span>{{ silentEnabled ? '启动时与每 5 分钟自动检查一次，发现新版本后台静默下载，下载完成自动安装并重启。' : '仍会每 5 分钟检查一次，但只在这里和托盘菜单里提示，不会自动下载或重启。' }}</span>
@@ -172,7 +151,6 @@ import { appVersion, appVersionCode, loadAppVersion } from '@/lib/appVersion'
 import { changelogItemCount, compareVersion, type ChangelogEntry } from '@/lib/changelog'
 import { changelogEntries, findChangelogEntry, isDownloadEnabled } from '@/lib/changelogStore'
 import { appInfo, checkForUpdates, downloadUpdate, installUpdate, isDesktop, onUpdateStatus, type SfAppInfo, type SfUpdateStatus } from '@/lib/platform'
-import type { SfUpdateNodeId, SfUpdateNodeMode, SfUpdateNodeState } from '@/lib/platform/desktop'
 import { setSilentUpdateEnabled, silentUpdateEnabled } from '@/lib/updatePreference'
 
 const CHANNEL_LABEL: Record<string, string> = {
@@ -186,18 +164,6 @@ const info = ref<SfAppInfo | null>(null)
 const update = ref<SfUpdateStatus>({ state: 'idle' })
 const rolling = ref('')
 const silentEnabled = ref(silentUpdateEnabled())
-/** 检查更新节点：只有新版主进程提供 node/setNode，旧版/网页端不显示这一块 */
-const supportsUpdateNode = typeof window !== 'undefined' && typeof window.sfDesktop?.update?.node === 'function'
-const NODE_LABEL: Record<SfUpdateNodeId, string> = { primary: '节点 1', secondary: '节点 2' }
-const nodeOptions = [
-  { title: '自动推荐', value: 'auto' },
-  { title: '节点 1', value: 'primary' },
-  { title: '节点 2', value: 'secondary' },
-]
-const nodeState = ref<SfUpdateNodeState | null>(null)
-const nodeMode = ref<SfUpdateNodeMode>('auto')
-const nodeBusy = ref(false)
-let stopNode: (() => void) | null = null
 /** 有更新但还没下载：给「下载更新」；下载完给「立即安装」。手动点的不受上课时段限制 */
 const showDownload = computed(() => update.value.state === 'available')
 const showInstall = computed(() => update.value.state === 'downloaded')
@@ -240,26 +206,6 @@ const updateHint = computed(() => {
   }
 })
 
-/** 节点选择下方的提示：测速结果 / 临时换道状态 */
-const nodeHint = computed(() => {
-  const state = nodeState.value
-  if (!state) return ''
-  const latency = (value: number | null): string =>
-    value == null ? '—' : Math.max(1, Math.round(value)) + ' ms'
-  const preferred = NODE_LABEL[state.preferred]
-  const effective = NODE_LABEL[state.effective]
-  if (state.degraded) {
-    return preferred + ' 暂时不可用，已临时使用 ' + effective + '。'
-  }
-  if (state.mode === 'auto') {
-    return (
-      '自动推荐：节点 1 ' + latency(state.latencies.primary) + ' / 节点 2 ' + latency(state.latencies.secondary) +
-      '，当前选中 ' + preferred + '。'
-    )
-  }
-  return '当前使用 ' + preferred + '（' + latency(state.latencies[state.preferred]) + '）。'
-})
-
 /** 只有桌面端、确实发布过桌面安装包、且比当前版本旧时才允许回退 */
 function canRollback(entry: ChangelogEntry): boolean {
   if (!isDesktop) return false
@@ -268,55 +214,12 @@ function canRollback(entry: ChangelogEntry): boolean {
   return compareVersion(entry.version, displayVersion.value) < 0
 }
 
-function asNodeMode(value: unknown): SfUpdateNodeMode {
-  return value === 'primary' || value === 'secondary' ? value : 'auto'
-}
-
-/** 读一次主进程的节点状态；旧版主进程没有该 IPC 时静默跳过 */
-async function loadNodeState(): Promise<void> {
-  const bridge = typeof window !== 'undefined' ? window.sfDesktop : undefined
-  if (!bridge?.update?.node) return
-  nodeBusy.value = true
-  try {
-    const state = await bridge.update.node()
-    nodeState.value = state
-    nodeMode.value = state.mode
-  } catch {
-    // IPC 不可用（旧版主进程）时保留默认值，页面照常可用
-  } finally {
-    nodeBusy.value = false
-  }
-}
-
-/** 切换节点：主进程会重新测速并落盘，测速期间下拉框显示 loading */
-async function changeNode(value: unknown): Promise<void> {
-  const bridge = typeof window !== 'undefined' ? window.sfDesktop : undefined
-  if (!bridge?.update?.setNode || nodeBusy.value) return
-  nodeBusy.value = true
-  try {
-    const state = await bridge.update.setNode(asNodeMode(value))
-    nodeState.value = state
-    nodeMode.value = state.mode
-  } catch {
-    nodeMode.value = nodeState.value?.mode ?? nodeMode.value
-  } finally {
-    nodeBusy.value = false
-  }
-}
-
 let stopStatus: (() => void) | null = null
 
 onMounted(() => {
   stopStatus = onUpdateStatus((status) => {
     update.value = status
   })
-  if (supportsUpdateNode) {
-    void loadNodeState()
-    stopNode = window.sfDesktop?.update?.onNode?.((state) => {
-      nodeState.value = state
-      nodeMode.value = state.mode
-    }) ?? null
-  }
   void loadAppVersion()
   if (isDesktop) {
     void appInfo().then((value) => {
@@ -329,8 +232,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopStatus?.()
   stopStatus = null
-  stopNode?.()
-  stopNode = null
 })
 
 async function runCheck(): Promise<void> {
@@ -480,11 +381,6 @@ async function doRollback(version: string): Promise<void> {
 
 .how-switch {
   flex: 0 0 auto;
-}
-
-.node-select {
-  flex: 0 0 128px;
-  max-width: 150px;
 }
 
 .how-row {
