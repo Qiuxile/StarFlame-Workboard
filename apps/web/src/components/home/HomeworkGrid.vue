@@ -767,6 +767,17 @@ function linesOf(key: string): string[] {
   font-weight: 600;
 }
 
+@media (max-width: 600px) {
+  .grid-masonry {
+    padding-bottom: 0;
+  }
+
+  .empty-subjects {
+    margin-top: 0 !important;
+    padding-top: 10px;
+  }
+}
+
 /* 出勤卡片是内联在网格里的 v-card，标题与数字也要跟着单卡字号缩放走 */
 .attendance-card :deep(.v-card-title) {
   font-size: calc(var(--fs-lg) * var(--card-font-scale, 1)) !important;
