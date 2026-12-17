@@ -498,7 +498,6 @@
             elevation="4"
             prepend-icon="mdi-content-copy"
             rounded="xl"
-            size="large"
             @click="copyToToday"
           >
             复制到今天
@@ -2868,6 +2867,14 @@ onBeforeUnmount(() => {
 
 .copy-slot .side-action-btn {
   flex: none;
+  /* 与「编辑布局」按钮同尺寸（实测 113px × 38px，字号 14），
+     多出来的一个字靠收窄内边距消化，避免两个按钮一宽一窄。 */
+  width: 113.3px;
+  min-width: 113.3px;
+  height: 38px;
+  min-height: 38px;
+  padding-inline: 6px !important;
+  font-size: 14px;
   white-space: nowrap;
 }
 
