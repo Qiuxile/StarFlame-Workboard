@@ -32,16 +32,20 @@ if (!gotLock) {
     showMainWindow()
   })
 
+  // 站外链接与 EA2 播放器协议（examaware://）交给系统处理
+  const isExternalUrl = (url: string): boolean =>
+    url.startsWith('http://') || url.startsWith('https://') || url.startsWith('examaware://')
+
   app.on('web-contents-created', (_event, contents) => {
     // 站外链接一律交给系统浏览器，绝不在应用内开新窗口
     contents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith('http://') || url.startsWith('https://')) void shell.openExternal(url)
+      if (isExternalUrl(url)) void shell.openExternal(url)
       return { action: 'deny' }
     })
     contents.on('will-navigate', (event, url) => {
       if (url.startsWith('app://')) return
       event.preventDefault()
-      if (url.startsWith('http://') || url.startsWith('https://')) void shell.openExternal(url)
+      if (isExternalUrl(url)) void shell.openExternal(url)
     })
   })
 

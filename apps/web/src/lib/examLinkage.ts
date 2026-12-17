@@ -21,6 +21,10 @@ import { settingsCloudSyncEnabled } from './settingsScope'
 /** 本机/班级设置里的联动开关 */
 export const EXAM_AUTO_OPEN_KEY = 'exam.autoOpen'
 export const EXAM_AUTO_OPEN_LEAD_KEY = 'exam.autoOpenLeadMinutes'
+/** 开考前自动打开谁：星焰考试看板 / ExamSchedule / EA2 播放器 */
+export const EXAM_AUTO_OPEN_TARGET_KEY = 'exam.autoOpenTarget'
+export type ExamAutoOpenTarget = 'board' | 'examschedule' | 'ea2'
+export const EXAM_AUTO_OPEN_TARGET_DEFAULT: ExamAutoOpenTarget = 'board'
 export const EXAM_HIDE_HITOKOTO_KEY = 'exam.hideHitokotoDuringExam'
 /** 进入考试看板时自动调整系统音量（默认开启） */
 export const EXAM_BOARD_VOLUME_ENABLED_KEY = 'exam.boardVolumeEnabled'
@@ -52,6 +56,7 @@ export function mergeExamLinkageSettings(remote: Record<string, unknown> | null 
   for (const key of [
     EXAM_AUTO_OPEN_KEY,
     EXAM_AUTO_OPEN_LEAD_KEY,
+    EXAM_AUTO_OPEN_TARGET_KEY,
     EXAM_HIDE_HITOKOTO_KEY,
     EXAM_BOARD_VOLUME_ENABLED_KEY,
     EXAM_BOARD_VOLUME_PERCENT_KEY,
@@ -109,6 +114,11 @@ export const examLinkage = reactive<ExamLinkageState>({
 
 export function autoOpenEnabled(settings = examLinkage.settings): boolean {
   return boolSetting(settings, EXAM_AUTO_OPEN_KEY, false)
+}
+
+export function autoOpenTarget(settings = examLinkage.settings): ExamAutoOpenTarget {
+  const raw = settings?.[EXAM_AUTO_OPEN_TARGET_KEY]
+  return raw === 'examschedule' || raw === 'ea2' || raw === 'board' ? raw : EXAM_AUTO_OPEN_TARGET_DEFAULT
 }
 
 export function autoOpenLeadMinutes(settings = examLinkage.settings): number {

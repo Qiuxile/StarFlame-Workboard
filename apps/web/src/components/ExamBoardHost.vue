@@ -28,7 +28,8 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { getData } from '@/lib/api'
+import { apiBase, getData } from '@/lib/api'
+import { isDesktop } from '@/lib/platform'
 import { onBoardChange } from '@/lib/realtime'
 import { mergeExamLinkageSettings } from '@/lib/examLinkage'
 import {
@@ -40,6 +41,7 @@ import {
 } from '@/lib/examBoard'
 import {
   applyExamLinkageSettings,
+  autoOpenTarget,
   boardVolumeEnabled,
   boardVolumePercent,
   examLinkage,
@@ -127,6 +129,33 @@ function onMessage(event: MessageEvent): void {
 }
 
 /** 真正显示看板：自动打开时没有用户手势，全屏请求可能被浏览器拒绝，此时退化为窗口内覆盖层 */
+/** 打开 ExamSchedule（网页版）：把当前考试的公开配置地址传给 examaware 的排考页 */
+function openExamSchedule(examId: string): void {
+  const configUrl = apiBase + '/public/exams/' + examId
+  const url = 'https://es.examaware.cn/exam/?configUrl=' + encodeURIComponent(configUrl)
+  const opened = window.open(url, '_blank')
+  if (opened) {
+    try {
+      opened.opener = null
+    } catch {
+      // ignore
+    }
+    return
+  }
+  // 网页端自动打开被弹窗拦截时退化为当前页跳转；桌面端由主进程交给系统浏览器
+  if (!isDesktop) window.location.href = url
+}
+
+/** 拉起 EA2 播放器：与「拉起EA2播放器」按钮一致的 examaware:// 协议 */
+function openEa2Player(exam: ExamSession['exam']): void {
+  try {
+    const base64Data = btoa(unescape(encodeURIComponent(JSON.stringify(examItemToBoardConfig(exam)))))
+    window.location.href = 'examaware://player?data=' + encodeURIComponent(base64Data)
+  } catch (err) {
+    console.debug('[exam-linkage] 拉起 EA2 播放器失败：', err)
+  }
+}
+
 function showBoard(session: ExamSession): void {
   if (open.value || examLinkage.boardOpen) return
   open.value = true
@@ -160,7 +189,12 @@ onMounted(() => {
   })
   startExamLinkageMonitor({
     loadSettings,
-    onAutoOpen: (session) => showBoard(session),
+    onAutoOpen: (session) => {
+      const target = autoOpenTarget()
+      if (target === 'examschedule') openExamSchedule(session.examId)
+      else if (target === 'ea2') openEa2Player(session.exam)
+      else showBoard(session)
+    },
   })
 })
 

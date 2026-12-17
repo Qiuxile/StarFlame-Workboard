@@ -14,8 +14,8 @@
           <template #prepend>
             <v-icon class="mr-3" icon="mdi-projector-screen-outline" />
           </template>
-          <v-list-item-title>开考前自动打开星焰考试看板</v-list-item-title>
-          <v-list-item-subtitle>每场（每科目）考试开始前按设定分钟数自动打开；考试进行中或看板已打开时不会重复触发</v-list-item-subtitle>
+          <v-list-item-title>开考前自动打开考试看板</v-list-item-title>
+          <v-list-item-subtitle>每场（每科目）考试开始前按设定分钟数自动打开所选应用；考试进行中不会重复触发</v-list-item-subtitle>
           <template #append>
             <v-switch
               :model-value="autoOpen"
@@ -29,6 +29,30 @@
         </v-list-item>
 
         <template v-if="autoOpen">
+          <v-divider class="my-1" />
+          <v-list-item class="flex-column align-start py-3">
+            <div class="d-flex align-center mb-2 w-100">
+              <v-icon class="mr-3" icon="mdi-application-outline" />
+              <div class="flex-grow-1">
+                <div class="font-weight-medium">自动打开目标</div>
+                <div class="text-caption text-medium-emphasis">开考前自动打开哪个应用</div>
+              </div>
+            </div>
+            <v-btn-toggle
+              :model-value="autoOpenTargetValue"
+              color="primary"
+              density="comfortable"
+              divided
+              mandatory
+              variant="outlined"
+              @update:model-value="onTargetChange"
+            >
+              <v-btn value="board">星焰考试看板</v-btn>
+              <v-btn value="examschedule">ExamSchedule</v-btn>
+              <v-btn value="ea2">EA2 播放器</v-btn>
+            </v-btn-toggle>
+          </v-list-item>
+
           <v-divider class="my-1" />
           <v-list-item class="flex-column align-start py-3">
             <div class="d-flex align-center mb-1 w-100">
@@ -154,12 +178,14 @@ import { boolSetting, numberSetting } from '@/lib/settingsCompat'
 import {
   EXAM_AUTO_OPEN_KEY,
   EXAM_AUTO_OPEN_LEAD_KEY,
+  EXAM_AUTO_OPEN_TARGET_KEY,
   EXAM_BOARD_VOLUME_ENABLED_KEY,
   EXAM_BOARD_VOLUME_PERCENT_KEY,
   EXAM_HIDE_HITOKOTO_KEY,
   EXAM_LEAD_DEFAULT,
   EXAM_LEAD_MAX,
   EXAM_LEAD_MIN,
+  autoOpenTarget,
   boardVolumeEnabled,
   boardVolumePercent,
 } from '@/lib/examLinkage'
@@ -168,6 +194,12 @@ const props = defineProps<{ model: Record<string, unknown> }>()
 const emit = defineEmits<{ update: [key: string, value: unknown] }>()
 
 const autoOpen = computed(() => boolSetting(props.model, EXAM_AUTO_OPEN_KEY, false))
+const autoOpenTargetValue = computed(() => autoOpenTarget(props.model))
+
+function onTargetChange(value: unknown): void {
+  if (typeof value !== 'string' || !value) return
+  emit('update', EXAM_AUTO_OPEN_TARGET_KEY, value)
+}
 const hideHitokoto = computed(() => boolSetting(props.model, EXAM_HIDE_HITOKOTO_KEY, false))
 const leadMinutes = computed(() => {
   const value = numberSetting(props.model, EXAM_AUTO_OPEN_LEAD_KEY, EXAM_LEAD_DEFAULT)
