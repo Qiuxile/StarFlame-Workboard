@@ -46,6 +46,10 @@ let subjects: FloatingSubject[] = []
 let dragStart: { winX: number; winY: number; x: number; y: number } | null = null
 /** 拖动中上一次已应用的窗口坐标，光标没动时不重复 setPosition */
 let dragPosition: { x: number; y: number } | null = null
+/** 拖动时主进程按 60fps 轮询光标移动窗口；按下球即启动，松开结束 */
+let dragTimer: ReturnType<typeof setInterval> | null = null
+/** 位移不超过该值按「点击」处理，避免按下时手抖把球挪走 */
+const DRAG_THRESHOLD = 3
 let stored: StoredFloating = { enabled: false, items: [...FLOATING_ITEMS] }
 /** 小球圆心（屏幕坐标）：展开/收起都围绕它换窗口，避免收起时跳到展开窗口的几何中心 */
 let anchor: { x: number; y: number } | null = null
@@ -114,18 +118,8 @@ const orb=document.getElementById('orb')
 const subjectsEl=document.getElementById('subjects')
 const emptyEl=document.getElementById('empty')
 let corner='lt',items=[],subjects=[],expanded=false,subjectsOpen=false
-let pressed=false,pointerId=0,moved=false,dragStarted=false,startX=0,startY=0,lastX=0,lastY=0
-let toggling=false,pendingMove=null,moveRaf=0,arcKey=''
-function queueMove(x,y){
-  pendingMove={x,y}
-  if(moveRaf) return
-  moveRaf=requestAnimationFrame(()=>{
-    moveRaf=0
-    const p=pendingMove
-    pendingMove=null
-    if(p) api.dragTo(p.x,p.y)
-  })
-}
+let pressed=false,pointerId=0,settled=false
+let toggling=false,arcKey=''
 
 // 收起态窗口 = 球径 + EDGE(8)，展开态 = 380×380：小球统一距外角 GAP(4)。
 // 用 CSS 左右/上下吸附到对应屏幕角，窗口缩放期间由浏览器自动贴住，不依赖 JS 重算 innerWidth，避免先跳位再归位。
@@ -331,42 +325,31 @@ function applyConfig(cfg){
   orb.style.opacity='1'
 }
 
+// 拖动完全交给主进程：按住球时主进程按 60fps 读真实光标位置移动窗口，
+// 不依赖渲染进程的 pointermove（透明/不可聚焦窗口在部分 Windows 环境收不到移动事件，
+// 之前"拖动毫无反应"就是卡在这里）。渲染进程只负责按下开始、松开结束。
 orb.addEventListener('pointerdown',e=>{
   if(e.button!==0||toggling)return
-  pressed=true;pointerId=e.pointerId;moved=false;dragStarted=false
-  startX=e.screenX;startY=e.screenY;lastX=startX;lastY=startY
+  pressed=true;pointerId=e.pointerId;settled=false
   try{orb.setPointerCapture(e.pointerId)}catch{}
-})
-orb.addEventListener('pointermove',e=>{
-  if(!pressed||e.pointerId!==pointerId)return
-  if(Math.abs(e.screenX-startX)+Math.abs(e.screenY-startY)>3) moved=true
-  if(!moved)return
-  lastX=e.screenX;lastY=e.screenY
-  if(expanded||subjectsOpen)return
-  if(!dragStarted){dragStarted=true;api.beginDrag(startX,startY)}
-  queueMove(e.screenX,e.screenY)
+  // 展开态/科目面板下按住球是"点击收起"，不进入拖动
+  if(!expanded&&!subjectsOpen) api.beginDrag()
 })
 
-function endPointer(e,cancel){
-  if(!pressed||e.pointerId!==pointerId)return
+function finishPointer(e,cancel){
+  if(!pressed||e.pointerId!==pointerId||settled)return
+  settled=true
   pressed=false;pointerId=0
-  if(dragStarted){
-    dragStarted=false
-    if(moveRaf){cancelAnimationFrame(moveRaf);moveRaf=0;pendingMove=null}
-    if(cancel){
-      api.endDrag()
-    }else{
-      api.dragTo(lastX,lastY)
-      api.endDrag().then(r=>{corner=r.corner;place();renderArc()})
-    }
-    return
-  }
-  if(!moved&&!cancel) toggle()
+  if(cancel){api.cancelDrag();return}
+  api.endDrag().then(r=>{
+    if(r.clicked){toggle();return}
+    corner=r.corner;place();renderArc()
+  })
 }
-orb.addEventListener('pointerup',e=>endPointer(e,false))
-orb.addEventListener('pointercancel',e=>endPointer(e,true))
+orb.addEventListener('pointerup',e=>finishPointer(e,false))
+orb.addEventListener('pointercancel',e=>finishPointer(e,true))
 orb.addEventListener('lostpointercapture',e=>{
-  if(pressed&&e.pointerId===pointerId) endPointer(e,true)
+  if(pressed&&e.pointerId===pointerId) finishPointer(e,false)
 })
 api.onConfig(applyConfig)
 api.init().then(applyConfig)
@@ -605,6 +588,7 @@ function destroyWindow(): void {
   anchor = null
   dragStart = null
   dragPosition = null
+  stopDragLoop()
   if (win && !win.isDestroyed()) win.destroy()
   win = null
 }
@@ -647,6 +631,26 @@ function snapCenter(): { x: number; y: number } {
   return { x: Math.round(x), y: Math.round(y) }
 }
 
+function stopDragLoop(): void {
+  if (!dragTimer) return
+  clearInterval(dragTimer)
+  dragTimer = null
+}
+
+/** 读真实光标并移动窗口：主进程自己驱动，渲染进程收不到 pointermove 也能拖 */
+function applyDragStep(): void {
+  if (!win || win.isDestroyed() || !dragStart) return
+  const cursor = screen.getCursorScreenPoint()
+  const dx = cursor.x - dragStart.x
+  const dy = cursor.y - dragStart.y
+  if (Math.abs(dx) + Math.abs(dy) <= DRAG_THRESHOLD) return
+  const nx = Math.round(dragStart.winX + dx)
+  const ny = Math.round(dragStart.winY + dy)
+  if (dragPosition && dragPosition.x === nx && dragPosition.y === ny) return
+  dragPosition = { x: nx, y: ny }
+  win.setPosition(nx, ny, false)
+}
+
 function persist(): void {
   const center = currentCenter()
   anchor = center
@@ -665,39 +669,57 @@ function registerIpc(): void {
   ipcMain.handle('floating:set-expanded', (_e, want: boolean) => applyExpanded(Boolean(want)))
   ipcMain.on('floating:drag-begin', () => {
     if (!win || win.isDestroyed()) return
+    stopDragLoop()
     const b = win.getBounds()
-    // 用主进程读到的真实光标位置作为拖动起点：渲染进程的 e.screenX 在窗口移动后可能滞后，
-    // 会形成「窗口追光标→事件坐标又变」的反馈，表现为拖动一顿一顿。
+    // 用主进程读到的真实光标位置作为拖动起点，并自己轮询光标移动窗口。
+    // 不再依赖渲染进程的 pointermove：透明/不可聚焦窗口在某些 Windows 环境下
+    // 收不到按住鼠标时的移动事件，早先的「拖动完全没反应」就是卡在这里。
     const cursor = screen.getCursorScreenPoint()
     dragStart = { winX: b.x, winY: b.y, x: cursor.x, y: cursor.y }
     dragPosition = { x: b.x, y: b.y }
+    dragTimer = setInterval(applyDragStep, 16)
+    logFloating(`drag-begin 光标=${cursor.x},${cursor.y} 窗口=${b.x},${b.y}`)
   })
-  ipcMain.on('floating:drag-move', () => {
-    if (!win || !dragStart) return
-    const cursor = screen.getCursorScreenPoint()
-    const nx = Math.round(dragStart.winX + cursor.x - dragStart.x)
-    const ny = Math.round(dragStart.winY + cursor.y - dragStart.y)
-    if (dragPosition && dragPosition.x === nx && dragPosition.y === ny) return
-    dragPosition = { x: nx, y: ny }
-    win.setPosition(nx, ny, false)
+  // 取消拖动（pointercancel / 丢失指针捕获）：停在当前位置，不吸附也不跳回起点
+  ipcMain.on('floating:drag-cancel', () => {
+    stopDragLoop()
+    dragStart = null
+    dragPosition = null
   })
   ipcMain.handle('floating:drag-end', () => {
+    stopDragLoop()
     if (!win || win.isDestroyed()) {
       dragStart = null
       dragPosition = null
-      return { corner: 'lt' as Corner }
+      return { corner: 'lt' as Corner, clicked: true }
     }
-    // 先把最后一次光标位置落到窗口上（rAF 节流可能吞掉最后一帧）
-    if (dragStart) {
-      const cursor = screen.getCursorScreenPoint()
-      const nx = Math.round(dragStart.winX + cursor.x - dragStart.x)
-      const ny = Math.round(dragStart.winY + cursor.y - dragStart.y)
+    // 没有拖动记录 = 渲染进程在展开态/科目面板点到球，按点击处理
+    if (!dragStart) {
+      const at = centerOf(win.getBounds())
+      return { corner: computeCorner(at.x, at.y), clicked: true }
+    }
+    // 位移没过阈值视为点击（包括展开态按住球收起）：窗口放回原位，交给渲染进程 toggle
+    let clicked = false
+    const cursor = screen.getCursorScreenPoint()
+    const dx = cursor.x - dragStart.x
+    const dy = cursor.y - dragStart.y
+    if (Math.abs(dx) + Math.abs(dy) <= DRAG_THRESHOLD) {
+      clicked = true
+      win.setPosition(dragStart.winX, dragStart.winY, false)
+    } else {
+      const nx = Math.round(dragStart.winX + dx)
+      const ny = Math.round(dragStart.winY + dy)
       if (!dragPosition || dragPosition.x !== nx || dragPosition.y !== ny) {
         win.setPosition(nx, ny, false)
       }
     }
     dragStart = null
     dragPosition = null
+    if (clicked) {
+      const at = centerOf(win.getBounds())
+      logFloating(`drag-end 视为点击 光标未移动 center=${at.x},${at.y}`)
+      return { corner: computeCorner(at.x, at.y), clicked: true }
+    }
     anchor = clampCenter(centerOf(win.getBounds()))
     const center = snapCenter()
     anchor = center
@@ -705,7 +727,8 @@ function registerIpc(): void {
     const half = halfCollapsed()
     win.setBounds({ x: Math.round(center.x - half), y: Math.round(center.y - half), width: size, height: size }, false)
     persist()
-    return { corner: computeCorner(center.x, center.y) }
+    logFloating(`drag-end 吸附完成后 center=${center.x},${center.y}`)
+    return { corner: computeCorner(center.x, center.y), clicked: false }
   })
   ipcMain.handle('floating:action', (_e, payload: { kind?: string; subjectId?: string }) => {
     const kind = String(payload?.kind ?? '')

@@ -15,9 +15,9 @@ export interface FloatingInit {
 const api = {
   init: () => ipcRenderer.invoke('floating:init') as Promise<FloatingInit>,
   setExpanded: (expanded: boolean) => ipcRenderer.invoke('floating:set-expanded', expanded) as Promise<boolean>,
-  beginDrag: (x: number, y: number) => ipcRenderer.send('floating:drag-begin', { x, y }),
-  dragTo: (x: number, y: number) => ipcRenderer.send('floating:drag-move', { x, y }),
-  endDrag: () => ipcRenderer.invoke('floating:drag-end') as Promise<{ corner: FloatingInit['corner'] }>,
+  beginDrag: () => ipcRenderer.send('floating:drag-begin'),
+  endDrag: () => ipcRenderer.invoke('floating:drag-end') as Promise<{ corner: FloatingInit['corner']; clicked: boolean }>,
+  cancelDrag: () => ipcRenderer.send('floating:drag-cancel'),
   action: (kind: string, subjectId?: string) =>
     ipcRenderer.invoke('floating:action', { kind, subjectId }) as Promise<boolean>,
   onConfig: (cb: (cfg: FloatingInit) => void) => {
