@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
-import { statfs } from 'node:fs/promises'
+import { chmod, copyFile, rename, statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, powerMonitor } from 'electron'
 import { autoUpdater, type UpdateInfo } from 'electron-updater'
@@ -11,6 +11,7 @@ import { readJson, writeJson } from './store'
 import { setQuitting } from './appState'
 import { updateFeedUrl } from './updateFeed'
 import { downloadParallel, updateCachePath, warmUpUpdateUrl } from './updateDownloader'
+import { speedTestMainChannels } from './updateChannels'
 import {
   evaluateUpdateWindow,
   setUpdateScheduleChangeListener,
@@ -362,7 +363,7 @@ function maybeDownload(version?: string, manual = false): void {
   void startDownload(manual)
 }
 
-/** 下载阶段失败：记录原因并排一次重试（更新源固定为七牛稳定目录） */
+/** 下载阶段失败：记录原因并排一次重试 */
 function onDownloadFailure(message: string): void {
   if (downloadFailureHandled) return
   downloadFailureHandled = true
@@ -376,11 +377,14 @@ function onDownloadFailure(message: string): void {
 }
 
 /**
- * 拿当前更新信息里的 Windows 安装包地址与校验信息。
+ * 拿当前更新信息里的安装包地址与校验信息。
+ *
+ * Windows 取 .exe 安装包，Linux 只在 AppImage 运行时取 .AppImage（deb 版交给系统包管理器）。
  * 只有检查成功后 electron-updater 才有 updateInfoAndProvider；拿不到就回退标准下载。
  */
 function resolveInstallerTarget(): { url: string; fileName: string; total: number; sha512?: string; version: string } | null {
-  if (process.platform !== 'win32') return null
+  const useAppImage = process.platform === 'linux' && APPIMAGE_PATH !== ''
+  if (process.platform !== 'win32' && !useAppImage) return null
   if (process.env.SF_UPDATE_PARALLEL === '0') return null
   const holder = autoUpdater as unknown as {
     updateInfoAndProvider?: {
@@ -392,15 +396,16 @@ function resolveInstallerTarget(): { url: string; fileName: string; total: numbe
   if (!snapshot?.info || typeof snapshot.provider?.resolveFiles !== 'function') return null
   try {
     const files = snapshot.provider.resolveFiles(snapshot.info)
-    const exe = files.find((f) => f.url.pathname.toLowerCase().endsWith('.exe'))
-    if (!exe) return null
-    const fileName = exe.url.pathname.split('/').pop() || `StarflameWorkboard-${snapshot.info.version}.exe`
-    const total = Number(exe.info?.size ?? 0)
+    const wanted = useAppImage ? '.appimage' : '.exe'
+    const picked = files.find((f) => f.url.pathname.toLowerCase().endsWith(wanted))
+    if (!picked) return null
+    const fileName = picked.url.pathname.split('/').pop() || `StarflameWorkboard-${snapshot.info.version}${wanted}`
+    const total = Number(picked.info?.size ?? 0)
     return {
-      url: exe.url.toString(),
+      url: picked.url.toString(),
       fileName,
       total,
-      sha512: typeof exe.info?.sha512 === 'string' ? exe.info.sha512 : undefined,
+      sha512: typeof picked.info?.sha512 === 'string' ? picked.info.sha512 : undefined,
       version: snapshot.info.version,
     }
   } catch {
@@ -415,8 +420,10 @@ function warmUpFeed(): void {
 }
 
 /**
- * 优先走并行下载（Windows 安装包）：成功则直接进入安装流程并返回 true。
- * 任何异常都只记日志并返回 false，让调用方回退到 electron-updater 的标准下载。
+ * 优先走多通道并行下载：先并发测速五个主通道，从最快的一个开始下载。
+ * 任一通道失败就换下一个更慢的主通道，五个全部失败/超时才用七牛云备用通道。
+ * 成功则直接进入安装流程并返回 true；全部失败只记日志并返回 false，
+ * 让调用方回退到 electron-updater 的标准下载，保证更新不会因为加速而彻底失败。
  */
 async function tryParallelDownload(): Promise<boolean> {
   const target = resolveInstallerTarget()
@@ -434,32 +441,68 @@ async function tryParallelDownload(): Promise<boolean> {
     // 拿不到分区信息就继续下载
   }
   downloadCancel = new AbortController()
+  const signal = downloadCancel.signal
   const startedAt = Date.now()
   try {
-    log('info', `开始并行下载 ${target.fileName}（${Math.round(target.total / 1048576)}MB）`)
-    const file = await downloadParallel({
-      url: target.url,
-      destination,
-      total: target.total,
-      sha512: target.sha512,
-      signal: downloadCancel.signal,
-      onProgress: (percent) => {
-        currentPercent = percent
-        armStallTimer()
-        push({ state: 'downloading', percent })
-      },
-    })
-    const seconds = Math.max(0.1, (Date.now() - startedAt) / 1000)
-    log('info', `并行下载完成，用时 ${seconds.toFixed(1)}s，均速 ${Math.round(target.total / 1048576 / seconds)}MB/s`)
-    pendingInstaller = { path: file, version: target.version }
-    retries = 0
-    downloadFailureHandled = false
-    push({ state: 'downloaded', version: target.version })
-    scheduleInstall(target.version, immediateUpdate, immediateUpdate)
-    immediateUpdate = false
-    return true
+    // 测速五个主通道：延迟最低的排最前，失败的排最后
+    const probes = await speedTestMainChannels(target.version, target.fileName, { signal })
+    const reachable = probes.filter((p) => p.latencyMs != null)
+    for (const probe of probes) {
+      log(
+        'info',
+        probe.latencyMs == null
+          ? `更新通道 ${probe.channel.label} 连接失败或超时`
+          : `更新通道 ${probe.channel.label} 测速 ${probe.latencyMs}ms`,
+      )
+    }
+    const candidates: Array<{ label: string; url: string }> = reachable.map((p) => ({
+      label: p.channel.label,
+      url: p.url,
+    }))
+    // 五个主通道全挂（或测速后全部下不动）才走七牛云
+    candidates.push({ label: '七牛云（备用）', url: target.url })
+    if (reachable.length === 0) {
+      log('warn', '五个主下载通道全部连接失败或超时，改用备用通道（七牛云）下载')
+    } else {
+      log('info', `测速完成，从最快的通道 ${reachable[0].channel.label} 开始下载 ${target.fileName}（${Math.round(target.total / 1048576)}MB）`)
+    }
+    for (const candidate of candidates) {
+      if (signal.aborted) return false
+      log('info', `开始从 ${candidate.label} 并行下载 ${target.fileName}`)
+      try {
+        const file = await downloadParallel({
+          url: candidate.url,
+          destination,
+          total: target.total,
+          sha512: target.sha512,
+          signal,
+          onProgress: (percent) => {
+            currentPercent = percent
+            armStallTimer()
+            push({ state: 'downloading', percent })
+          },
+        })
+        const seconds = Math.max(0.1, (Date.now() - startedAt) / 1000)
+        log(
+          'info',
+          `通道 ${candidate.label} 下载完成，用时 ${seconds.toFixed(1)}s，均速 ${Math.round(target.total / 1048576 / seconds)}MB/s`,
+        )
+        pendingInstaller = { path: file, version: target.version }
+        retries = 0
+        downloadFailureHandled = false
+        push({ state: 'downloaded', version: target.version })
+        scheduleInstall(target.version, immediateUpdate, immediateUpdate)
+        immediateUpdate = false
+        return true
+      } catch (err) {
+        if (signal.aborted) return false
+        log('warn', `通道 ${candidate.label} 下载失败：${errorMessage(err)}`)
+      }
+    }
+    log('warn', '五个主通道与七牛云备用通道均下载失败，回退到标准下载')
+    return false
   } catch (err) {
-    log('warn', `并行下载不可用，回退到标准下载：${errorMessage(err)}`)
+    if (!signal.aborted) log('warn', `并行下载不可用，回退到标准下载：${errorMessage(err)}`)
     return false
   } finally {
     downloadCancel = null
@@ -545,6 +588,25 @@ async function hasEnoughDiskSpace(): Promise<{ ok: boolean; freeMb: number; inst
   }
 }
 
+/** 启动安装器/新版应用后退出当前进程；安装器起不来时恢复状态并排一次重试 */
+function launchInstallerThenQuit(executable: string, args: string[], label: string): void {
+  const child = spawn(executable, args, { detached: true, stdio: 'ignore' })
+  child.once('spawn', () => {
+    log('info', `已启动${label}：${executable} ${args.join(' ')}`)
+    pendingInstaller = null
+    setTimeout(() => app.quit(), 800)
+  })
+  child.once('error', (err) => {
+    installStarted = false
+    setQuitting(false)
+    pendingInstaller = null
+    log('error', `启动${label}失败：${errorMessage(err)}`)
+    push({ state: 'error', message: errorMessage(err) })
+    scheduleRetry()
+  })
+  child.unref()
+}
+
 async function performInstall(version?: string): Promise<void> {
   log('info', `开始静默安装 v${version ?? status.version ?? '?'}`)
   const space = await hasEnoughDiskSpace()
@@ -563,24 +625,22 @@ async function performInstall(version?: string): Promise<void> {
   try {
     // 先标记退出：否则「关闭即收进托盘」的逻辑会把退出拦下来
     setQuitting(true)
-    if (pendingInstaller && process.platform === 'win32' && existsSync(pendingInstaller.path)) {
-      // 并行下载好的安装包不经过 electron-updater，用与 quitAndInstall 相同的静默参数启动
-      const args = ['--updated', '/S', '--force-run']
-      const child = spawn(pendingInstaller.path, args, { detached: true, stdio: 'ignore' })
-      child.once('spawn', () => {
-        log('info', `已启动安装程序：${pendingInstaller?.path ?? ''} ${args.join(' ')}`)
-        pendingInstaller = null
-        setTimeout(() => app.quit(), 800)
-      })
-      child.once('error', (err) => {
-        installStarted = false
-        setQuitting(false)
-        pendingInstaller = null
-        log('error', `启动安装程序失败：${errorMessage(err)}`)
-        push({ state: 'error', message: errorMessage(err) })
-        scheduleRetry()
-      })
-      child.unref()
+    if (pendingInstaller && existsSync(pendingInstaller.path)) {
+      if (process.platform === 'win32') {
+        // 并行下载好的安装包不经过 electron-updater，用与 quitAndInstall 相同的静默参数启动
+        launchInstallerThenQuit(pendingInstaller.path, ['--updated', '/S', '--force-run'], '安装程序')
+      } else if (process.platform === 'linux' && APPIMAGE_PATH) {
+        // AppImage：原地替换正在运行的镜像文件，再拉起新版本（运行中的旧进程不受影响）
+        const target = APPIMAGE_PATH
+        const staged = `${target}.new`
+        await copyFile(pendingInstaller.path, staged)
+        await chmod(staged, 0o755)
+        await rename(staged, target)
+        log('info', `已替换 AppImage：${target}`)
+        launchInstallerThenQuit(target, [], '新版本 AppImage')
+      } else {
+        autoUpdater.quitAndInstall(false, true)
+      }
     } else {
       autoUpdater.quitAndInstall(process.platform === 'linux' ? false : true, true)
     }

@@ -10,7 +10,7 @@ import type { Readable } from 'node:stream'
 /**
  * 更新包的分片并行下载。
  *
- * electron-updater 走 generic 源时是单连接整包下载，国内到七牛的链路单连接经常只有
+ * electron-updater 走 generic 源时是单连接整包下载，国内直连下载源单连接经常只有
  * 一两百 KB/s，100MB 的安装包要下十几分钟。这里把同一个文件切成固定大小的小块，
  * 用多条连接（默认 6 条）并行 Range 请求，CDN 侧各自限速的情况下总吞吐能翻几倍。
  *
