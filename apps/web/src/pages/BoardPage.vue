@@ -2886,12 +2886,8 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 600px) {
-  /* 移动端工具条底边 32px + 高 54px → 顶边约 86px；按钮抬到工具条上方 10px。
-     同时左对齐避让右下角「复制到今天」悬浮按钮（bottom 80px、右侧 16px）。 */
+  /* 移动端工具条底边 32px + 高 54px → 顶边约 86px；按钮抬到工具条上方 10px。 */
   .layout-edit-dock {
-    left: 12px;
-    transform: none;
-    align-items: flex-start;
     bottom: calc(96px + env(safe-area-inset-bottom));
   }
 }
@@ -3436,5 +3432,17 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
   letter-spacing: .02em;
   text-align: left;
+}
+</style>
+
+<style>
+/* 移动端：只有右下角「复制到今天」悬浮按钮出现时，「编辑布局」按钮才左对齐避让它；
+   按钮不存在（今天）时保持居中。非 scoped 才能以 body:has() 跨组件判断按钮是否存在。 */
+@media (max-width: 600px) {
+  body:has(.side-action-btn) .layout-edit-dock {
+    left: 12px;
+    transform: none;
+    align-items: flex-start;
+  }
 }
 </style>
