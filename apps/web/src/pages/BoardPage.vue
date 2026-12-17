@@ -2886,8 +2886,13 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 600px) {
+  /* 移动端工具条底边 32px + 高 54px → 顶边约 86px；按钮抬到工具条上方 10px。
+     同时左对齐避让右下角「复制到今天」悬浮按钮（bottom 80px、右侧 16px）。 */
   .layout-edit-dock {
-    bottom: calc(150px + env(safe-area-inset-bottom));
+    left: 12px;
+    transform: none;
+    align-items: flex-start;
+    bottom: calc(96px + env(safe-area-inset-bottom));
   }
 }
 
