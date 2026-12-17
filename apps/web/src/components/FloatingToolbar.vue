@@ -51,23 +51,6 @@
         </v-btn-group>
       </v-card>
     </v-slide-y-transition>
-
-    <v-slide-x-reverse-transition>
-      <v-btn
-        v-if="!isToday"
-        :disabled="copyToTodayLoading"
-        :loading="copyToTodayLoading"
-        class="side-action-btn"
-        color="primary"
-        elevation="4"
-        prepend-icon="mdi-content-copy"
-        rounded="xl"
-        size="large"
-        @click="$emit('copy-to-today')"
-      >
-        复制到今天
-      </v-btn>
-    </v-slide-x-reverse-transition>
   </div>
 </template>
 
@@ -81,9 +64,8 @@ withDefaults(
     unreadCount?: number
     selectedDate: Date | string
     isToday: boolean
-    copyToTodayLoading?: boolean
   }>(),
-  { loading: false, unreadCount: 0, copyToTodayLoading: false },
+  { loading: false, unreadCount: 0 },
 )
 
 const emit = defineEmits<{
@@ -92,7 +74,6 @@ const emit = defineEmits<{
   'prev-day': []
   'next-day': []
   'date-select': [value: unknown]
-  'copy-to-today': []
 }>()
 
 const isExpanded = ref(false)
@@ -185,15 +166,6 @@ function handleDateSelect(value: unknown): void {
   transform: scale(0.95);
 }
 
-.side-action-btn {
-  position: absolute;
-  bottom: 24px;
-  right: 24px;
-  pointer-events: auto;
-  z-index: 101;
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-}
 
 .date-picker-card {
   border-radius: 16px;
@@ -224,10 +196,6 @@ function handleDateSelect(value: unknown): void {
     margin: 0;
   }
 
-  .side-action-btn {
-    bottom: 80px;
-    right: 16px;
-  }
 }
 
 /* 主题相关配色统一放在 styles/index.scss 里（scoped 中无法安全跨层选择） */

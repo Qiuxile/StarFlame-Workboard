@@ -475,15 +475,37 @@
       </v-card>
     </v-expand-transition>
 
-    <LiquidGlassPill>
-      <v-btn
-        class="act act-layout"
-        :prepend-icon="layoutEditing ? 'mdi-check' : 'mdi-view-dashboard-edit-outline'"
-        @click="toggleLayoutEdit"
-      >
-        {{ layoutEditing ? '完成编辑' : '编辑布局' }}
-      </v-btn>
-    </LiquidGlassPill>
+    <div class="board-action-row">
+      <LiquidGlassPill>
+        <v-btn
+          class="act act-layout"
+          :prepend-icon="layoutEditing ? 'mdi-check' : 'mdi-view-dashboard-edit-outline'"
+          @click="toggleLayoutEdit"
+        >
+          {{ layoutEditing ? '完成编辑' : '编辑布局' }}
+        </v-btn>
+      </LiquidGlassPill>
+
+      <!-- 复制到今天：仅非当天出现。从当天切到非当天时用 0fr→1fr 展宽 + 淡入滑入，
+           整排保持居中，编辑布局按钮随行宽变化平滑让位。 -->
+      <div class="copy-slot" :class="{ 'is-open': !isToday }" :aria-hidden="isToday">
+        <div class="copy-slot-inner">
+          <v-btn
+            :disabled="copyLoading"
+            :loading="copyLoading"
+            class="side-action-btn"
+            color="primary"
+            elevation="4"
+            prepend-icon="mdi-content-copy"
+            rounded="xl"
+            size="large"
+            @click="copyToToday"
+          >
+            复制到今天
+          </v-btn>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- 拖拽中的幽灵卡片：固定在指针下，不拦截事件 -->
@@ -517,11 +539,9 @@
   />
 
   <floating-toolbar
-    :copy-to-today-loading="copyLoading"
     :is-today="isToday"
     :loading="board.loading"
     :selected-date="selectedDateObj"
-    @copy-to-today="copyToToday"
     @date-select="handleDateSelect"
     @next-day="shiftDay(1)"
     @prev-day="shiftDay(-1)"
@@ -2809,6 +2829,48 @@ onBeforeUnmount(() => {
   pointer-events: auto;
 }
 
+/* 「编辑布局」与「复制到今天」同排居中，整体停在浮动工具栏上方 */
+.board-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100vw - 24px);
+}
+
+.copy-slot {
+  max-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(8px);
+  transition:
+    max-width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.copy-slot.is-open {
+  max-width: 220px;
+  margin-left: 10px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.copy-slot-inner {
+  display: flex;
+  /* 给按钮投影留一点空间，避免 overflow 裁掉圆角外阴影 */
+  margin: -8px;
+  padding: 8px;
+}
+
+.copy-slot .side-action-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .layout-lib {
   width: min(92vw, 560px);
   padding: 10px 12px 12px;
@@ -3435,14 +3497,3 @@ onBeforeUnmount(() => {
 }
 </style>
 
-<style>
-/* 移动端：只有右下角「复制到今天」悬浮按钮出现时，「编辑布局」按钮才左对齐避让它；
-   按钮不存在（今天）时保持居中。非 scoped 才能以 body:has() 跨组件判断按钮是否存在。 */
-@media (max-width: 600px) {
-  body:has(.side-action-btn) .layout-edit-dock {
-    left: 12px;
-    transform: none;
-    align-items: flex-start;
-  }
-}
-</style>
