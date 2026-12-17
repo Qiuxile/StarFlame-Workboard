@@ -15,7 +15,10 @@ export interface FloatingInit {
 const api = {
   init: () => ipcRenderer.invoke('floating:init') as Promise<FloatingInit>,
   setExpanded: (expanded: boolean) => ipcRenderer.invoke('floating:set-expanded', expanded) as Promise<boolean>,
-  beginDrag: () => ipcRenderer.send('floating:drag-begin'),
+  /** 鼠标不传坐标（主进程读系统光标）；触屏传触点屏幕坐标 */
+  beginDrag: (x?: number, y?: number) => ipcRenderer.send('floating:drag-begin', { x, y }),
+  /** 触屏拖动中的触点屏幕坐标 */
+  dragTo: (x: number, y: number) => ipcRenderer.send('floating:drag-move', { x, y }),
   endDrag: () => ipcRenderer.invoke('floating:drag-end') as Promise<{ corner: FloatingInit['corner']; clicked: boolean }>,
   cancelDrag: () => ipcRenderer.send('floating:drag-cancel'),
   action: (kind: string, subjectId?: string) =>
