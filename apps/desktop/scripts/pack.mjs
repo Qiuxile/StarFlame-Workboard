@@ -58,12 +58,8 @@ for (const ch of list) {
     console.error('未知通道：' + ch + '，可选：' + Object.keys(CHANNELS).join(', ') + ' 或 all')
     process.exit(1)
   }
-  if (CHANNELS[ch].platform !== HOST_PLATFORM) {
-    console.error(
-      '[pack] 通道 ' + ch + ' 属于 ' + CHANNELS[ch].platform + ' 平台，只能在对应平台的构建机上打包（当前 ' + HOST_PLATFORM + '）',
-    )
-    process.exit(1)
-  }
+  // 显式指定通道时允许跨平台打包（Linux 上用 wine 交叉构建 Windows 包）；
+  // `all` 已在上面按 HOST_PLATFORM 过滤，仍只会打当前平台的全部通道。
 }
 
 // 二进制镜像（Electron 运行时、NSIS 等）

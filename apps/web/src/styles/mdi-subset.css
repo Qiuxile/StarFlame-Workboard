@@ -99,6 +99,9 @@
 .mdi-apple-keyboard-shift::before {
   content: "\F0636";
 }
+.mdi-application-outline::before {
+  content: "\F0614";
+}
 .mdi-arrow-bottom-left::before {
   content: "\F0042";
 }
