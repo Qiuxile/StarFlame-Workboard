@@ -1,5 +1,5 @@
 <template>
-  <main class="bind-wrap">
+  <v-main class="bind-wrap">
     <div class="bind-layout">
       <v-btn class="bind-back" prepend-icon="mdi-arrow-left" variant="text" @click="goWelcome">返回欢迎页</v-btn>
       <section class="bind-card" aria-labelledby="bind-title">
@@ -61,7 +61,7 @@
         </v-form>
       </section>
     </div>
-  </main>
+  </v-main>
 </template>
 
 <script setup lang="ts">

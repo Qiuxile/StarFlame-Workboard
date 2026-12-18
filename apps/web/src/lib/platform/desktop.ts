@@ -74,6 +74,13 @@ export interface SfUpdateSchedule {
 
 export type NoticePopupPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 
+/** 桌面窗口当前状态：自定义标题栏用它切换「最大化 / 还原」图标并在全屏时隐藏 */
+export interface SfWindowState {
+  maximized: boolean
+  fullscreen: boolean
+  focused: boolean
+}
+
 /** 桌面端内置悬浮通知窗的显示参数 */
 export interface SfNoticePopupPayload {
   title: string
@@ -100,7 +107,9 @@ export interface SfDesktopBridge {
     openExternal(url: string): Promise<boolean>
   }
   window: {
-    state(): Promise<{ maximized: boolean; fullscreen: boolean; focused: boolean }>
+    state(): Promise<SfWindowState>
+    /** 监听窗口最大化 / 全屏 / 焦点变化（旧版主进程没有此方法，调用前先判断） */
+    onStateChange?(cb: (state: SfWindowState) => void): () => void
     toggleFullscreen(): Promise<boolean>
     setFullscreen(on: boolean): Promise<boolean>
     minimize(): Promise<void>

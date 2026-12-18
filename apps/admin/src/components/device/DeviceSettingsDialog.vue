@@ -71,7 +71,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, getData, putData } from '@/lib/api'
-import { MIRROR_FIELDS, SETTING_GROUPS, type MirrorField } from '@/lib/settingMirror'
+import { MIRROR_FIELDS, SETTING_GROUPS, readMirrorValue, type MirrorField } from '@/lib/settingMirror'
 
 interface DeviceInfo {
   id: string
@@ -145,7 +145,7 @@ function hydrate(settings: Record<string, unknown>): void {
   for (const key of Object.keys(form)) delete form[key]
   for (const field of fields.value) {
     // 背景分组不在设备设置里；只回填属于本对话框的键及未知键
-    if ('key' in field) form[field.key] = settings[field.key] === undefined ? field.default : settings[field.key]
+    if ('key' in field) form[field.key] = readMirrorValue(settings, field)
   }
   for (const [key, value] of Object.entries(settings)) form[key] = value
   touched.value = new Set()

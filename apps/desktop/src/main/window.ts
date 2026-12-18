@@ -4,6 +4,7 @@ import { APP_ENTRY_URL } from './protocol'
 import { ICON_PATH } from './paths'
 import { readJson, writeJson } from './store'
 import { isQuitting } from './appState'
+import { bindWindowStateEvents } from './windowState'
 
 const STATE_FILE = 'window-state.json'
 const FIRST_RUN_FILE = 'first-run.json'
@@ -109,12 +110,28 @@ const FALLBACK_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="ut
 <title>星焰作业板</title><style>
   html,body{height:100%;margin:0;background:#16130F;color:#F7F6F4;
     font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}
-  .wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
+  body{display:flex;flex-direction:column;overflow:hidden}
+  .bar{height:32px;flex:0 0 32px;display:flex;align-items:center;justify-content:space-between;
+    padding-left:12px;background:#211C17;border-bottom:1px solid #322A22;font-size:13px;font-weight:700;
+    -webkit-app-region:drag;user-select:none;-webkit-user-select:none}
+  .bar-title{pointer-events:none;letter-spacing:.04em}
+  .bar-actions{display:flex;height:100%;-webkit-app-region:no-drag}
+  .bar-btn{width:40px;height:100%;border:0;background:transparent;color:#D8CFC4;font-size:18px;
+    line-height:1;cursor:default;-webkit-app-region:no-drag}
+  .bar-btn:hover{background:#2C251D;color:#F6F1EA}
+  .bar-btn.close:hover{background:#E5484D;color:#fff}
+  .wrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
   h1{font-size:22px;margin:0;letter-spacing:.04em}
   p{margin:0;color:#B8AFA6;font-size:14px;line-height:1.8;max-width:520px}
   button{margin-top:6px;padding:10px 26px;border-radius:999px;border:0;cursor:pointer;
     background:linear-gradient(135deg,#E2683C,#F0A44B);color:#16130F;font-weight:700;font-size:14px}
-</style></head><body><div class="wrap">
+</style></head><body>
+<div class="bar"><span class="bar-title">星焰作业板</span><div class="bar-actions">
+  <button class="bar-btn" title="最小化" aria-label="最小化" onclick="window.sfDesktop&&window.sfDesktop.window.minimize()">—</button>
+  <button class="bar-btn" title="最大化" aria-label="最大化" onclick="window.sfDesktop&&window.sfDesktop.window.maximize()">□</button>
+  <button class="bar-btn close" title="关闭" aria-label="关闭" onclick="window.sfDesktop&&window.sfDesktop.window.close()">×</button>
+</div></div>
+<div class="wrap">
   <h1>页面没能加载出来</h1>
   <p>内置页面资源读取失败，通常是文件被安全软件临时锁住或安装目录不完整。<br />点击下面的按钮重试；若一直失败，请重新运行安装包修复安装。</p>
   <button onclick="location.replace('app://local/index.html?retry=' + Date.now())">重新加载</button>
@@ -136,6 +153,8 @@ export async function createMainWindow(): Promise<BrowserWindow> {
     minWidth: MIN_WIDTH,
     minHeight: MIN_HEIGHT,
     show: false,
+    // 桌面端统一使用网页里的自定义标题栏（最小化 / 最大化 / 关闭由 sf Desktop 桥接控制）
+    frame: false,
     title: '星焰作业板',
     backgroundColor: '#16130F',
     autoHideMenuBar: true,
@@ -154,6 +173,7 @@ export async function createMainWindow(): Promise<BrowserWindow> {
   })
 
   mainWindow = win
+  bindWindowStateEvents(win)
   await prepareFirstRun()
   if (state.maximized) win.maximize()
   // ready-to-show 在个别显卡驱动上可能不触发（窗口一直不显示＝用户看到「打不开」），

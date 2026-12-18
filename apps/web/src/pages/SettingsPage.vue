@@ -1,6 +1,10 @@
 <template>
   <div class="settings-root">
-    <v-app-bar class="settings-bar" elevation="0">
+    <v-app-bar
+      class="settings-bar no-select"
+      :class="{ 'sf-window-drag-bar': isDesktop }"
+      elevation="0"
+    >
       <template #prepend>
         <v-btn aria-label="返回看板" icon="mdi-arrow-left" title="返回看板" variant="text" @click="go('board')" />
       </template>
@@ -11,6 +15,7 @@
         </v-chip>
         <v-btn v-if="!compactNav" :loading="saving" class="mr-2" color="primary" prepend-icon="mdi-cloud-upload" variant="tonal" @click="saveAll">{{ settingsCloudSyncEnabled ? '立即同步' : '保存设置' }}</v-btn>
         <v-btn v-else :loading="saving" :aria-label="settingsCloudSyncEnabled ? '立即同步' : '保存设置'" class="mr-1" icon="mdi-cloud-upload" :title="settingsCloudSyncEnabled ? '立即同步' : '保存设置'" variant="tonal" @click="saveAll" />
+        <desktop-window-controls />
       </template>
     </v-app-bar>
 
@@ -345,6 +350,7 @@ import { searchSettings, type SearchableSetting } from '@/lib/settingsSearch'
 import { applyTheme, currentTheme, type ThemeMode } from '@/lib/theme'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
+import DesktopWindowControls from '@/components/DesktopWindowControls.vue'
 import ScheduleSettingsCard from '@/components/settings/ScheduleSettingsCard.vue'
 import AboutCard from '@/components/settings/AboutCard.vue'
 import HelpFeedbackCard from '@/components/settings/HelpFeedbackCard.vue'
@@ -377,6 +383,7 @@ import { syncUpdateSchedule } from '@/lib/updateScheduleSync'
 import { requestAdvancedTutorialMenu, requestBasicTutorial } from '@/lib/tutorial'
 import { isLocalSettingKey, localSettings, writeLocalSetting } from '@/lib/localSettings'
 import { settingsCloudSyncEnabled } from '@/lib/settingsScope'
+import { migrateLegacySettings } from '@/lib/settingsCompat'
 import { applyStoredCardTheme } from '@/lib/cardTheme'
 
 const session = useSessionStore()
@@ -559,10 +566,11 @@ const group = {
   display: [
     'timeCard.enabled', 'display.emptySubjectDisplay', 'display.dynamicSort',
     'display.showRandomButton', 'display.showFullscreenButton', 'display.cardHoverEffect',
-    'display.enhancedTouchMode', 'display.showQuickTools', 'display.showPasteButtons',
+    'display.enhancedTouchMode', 'display.showQuickTools', 'display.showCPButtons',
     'display.showExamScheduleButton',
     'display.showListCard', 'display.showAttendance', 'display.forceDesktopMode',
     'display.lateStudentsArePresent', 'display.showThemeIntroCard', 'pwa.hideInstallCard',
+    'font.size',
   ],
   timeSync: ['timeSync.source', 'timeSync.customHost', 'timeSync.intervalMin'],
   notification: ['notification.singleSound', 'notification.urgentSound'],
@@ -771,7 +779,9 @@ async function loadAll(): Promise<void> {
       getData<{ students?: unknown[] }>('/board/bootstrap'),
     ])
     for (const def of SETTING_DEFS) settings[def.key] = getDefault(def.key)
-    const remote = me.settings ?? {}
+    const remote = { ...(me.settings ?? {}) }
+    // 旧键（如 display.showPasteButtons）的值先搬到新键，否则会被下面填的默认值盖住
+    migrateLegacySettings(remote)
     for (const [key, value] of Object.entries(remote)) {
       if (key === 'homeworkTemplate') continue
       settings[key] = value

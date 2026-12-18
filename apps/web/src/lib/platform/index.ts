@@ -19,6 +19,7 @@ import {
   type SfNoticePopupPayload,
   type SfStartupNotice,
   type SfUpdateSchedule,
+  type SfWindowState,
 } from './desktop'
 
 export type {
@@ -29,6 +30,7 @@ export type {
   SfStartupNotice,
   SfUpdateSchedule,
   SfUpdateStatus,
+  SfWindowState,
 } from './desktop'
 
 /** 当前运行平台：浏览器 or Electron 桌面端 */
@@ -71,6 +73,14 @@ export function toggleFullscreen(): Promise<boolean> {
 /** 读取当前窗口全屏状态（网页端读 Fullscreen API） */
 export function windowState(): Promise<{ fullscreen: boolean }> {
   return desktopBridge ? desktopBridge.window.state() : webWindowState()
+}
+
+/** 监听桌面窗口状态变化（最大化 / 全屏 / 焦点）；网页端为空操作 */
+export function onWindowStateChange(cb: (state: SfWindowState) => void): () => void {
+  const bridge = desktopBridge
+  if (!bridge) return () => {}
+  if (bridge.window.onStateChange) return bridge.window.onStateChange(cb)
+  return () => {}
 }
 
 /** 直接设置全屏开关（通知全屏展示用）：桌面端交给原生窗口，网页端用 Fullscreen API */

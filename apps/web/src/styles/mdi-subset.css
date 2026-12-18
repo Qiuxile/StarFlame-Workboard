@@ -411,6 +411,9 @@
 .mdi-delete::before {
   content: "\F01B4";
 }
+.mdi-delete-forever-outline::before {
+  content: "\F0B89";
+}
 .mdi-delete-outline::before {
   content: "\F09E7";
 }
@@ -440,6 +443,9 @@
 }
 .mdi-earth::before {
   content: "\F01E7";
+}
+.mdi-eraser::before {
+  content: "\F01FE";
 }
 .mdi-eye::before {
   content: "\F0208";
@@ -479,6 +485,9 @@
 }
 .mdi-format-font-size-increase::before {
   content: "\F09F4";
+}
+.mdi-format-line-spacing::before {
+  content: "\F0278";
 }
 .mdi-format-list-bulleted::before {
   content: "\F0279";
@@ -744,6 +753,9 @@
 .mdi-record-circle-outline::before {
   content: "\F0EC3";
 }
+.mdi-redo::before {
+  content: "\F044E";
+}
 .mdi-refresh::before {
   content: "\F0450";
 }
@@ -860,6 +872,9 @@
 }
 .mdi-umbrella-outline::before {
   content: "\F054B";
+}
+.mdi-undo::before {
+  content: "\F054C";
 }
 .mdi-unfold-more-horizontal::before {
   content: "\F054F";

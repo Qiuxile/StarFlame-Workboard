@@ -24,6 +24,11 @@ const api = {
   },
   window: {
     state: () => ipcRenderer.invoke('sf:window:state'),
+    onStateChange: (cb: (state: unknown) => void) => {
+      const handler = (_e: unknown, state: unknown): void => cb(state)
+      ipcRenderer.on('sf:window:state-changed', handler)
+      return () => ipcRenderer.removeListener('sf:window:state-changed', handler)
+    },
     toggleFullscreen: () => ipcRenderer.invoke('sf:window:toggleFullscreen'),
     setFullscreen: (value: boolean) => ipcRenderer.invoke('sf:window:setFullscreen', value),
     minimize: () => ipcRenderer.invoke('sf:window:minimize'),

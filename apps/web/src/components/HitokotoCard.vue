@@ -17,17 +17,17 @@ import { useBoardStore } from '@/stores/board'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
 import { randomBuiltinSentence } from '@/lib/hitokotoBuiltin'
 import { pickHitokoto, readHitokotoConfig, type HitokotoSentence } from '@/lib/hitokotoSources'
+import { mergeLocalSettings } from '@/lib/settingsWrite'
+import { fontSizeSetting } from '@/lib/settingsCompat'
 
 const HITOKOTO_FONT_RATIO = 0.75
 const AUTHOR_FONT_RATIO = 0.6
 
 const board = useBoardStore()
-const settings = computed<Record<string, unknown>>(() => board.data?.settings ?? {})
+// 手机 / 平板 / 老师电脑的设置只存在本机，读取时要与看板一致地叠加本机覆盖
+const settings = computed<Record<string, unknown>>(() => mergeLocalSettings(board.data?.settings))
 const config = computed(() => readHitokotoConfig(settings.value))
-const fontSize = computed(() => {
-  const size = Number(settings.value['font.size'])
-  return Number.isFinite(size) && size > 0 ? size : 28
-})
+const fontSize = computed(() => fontSizeSetting(settings.value))
 
 // 先用内置句子占位，避免首屏空白
 const sentence = ref<HitokotoSentence>({ ...randomBuiltinSentence(), source: 'builtin' })

@@ -20,6 +20,7 @@
  */
 import { ref } from 'vue'
 import { SETTING_DEFS } from './settingDefs'
+import { migrateLegacySettings } from './settingsCompat'
 import { settingsCloudSyncEnabled } from './settingsScope'
 
 const PREFIX = 'sf.setting.'
@@ -154,6 +155,8 @@ function readLocal(): Record<string, unknown> {
   } catch {
     // 隐私模式或脏数据：忽略，退回设置项默认值
   }
+  // localStorage 里可能留着改名前写入的旧键：读取时就地补一份新键，避免被云端新键默认值盖住
+  migrateLegacySettings(out)
   return out
 }
 

@@ -188,7 +188,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, getData, putData } from '../../lib/api'
-import { MIRROR_FIELDS, SETTING_GROUPS, type MirrorField } from '../../lib/settingMirror'
+import { MIRROR_FIELDS, SETTING_GROUPS, readMirrorValue, type MirrorField } from '../../lib/settingMirror'
 import { useToast } from '../../composables/useToast'
 import SfSkeleton from '../skeleton/SfSkeleton.vue'
 import ToastBar from './ToastBar.vue'
@@ -277,7 +277,7 @@ function hydrate(settings: Record<string, unknown>) {
   original.value = { ...settings }
   for (const key of Object.keys(form)) delete form[key]
   for (const field of MIRROR_FIELDS) {
-    form[field.key] = settings[field.key] === undefined ? field.default : settings[field.key]
+    form[field.key] = readMirrorValue(settings, field)
   }
   for (const [key, value] of Object.entries(settings)) form[key] = value
   touched.value = new Set()

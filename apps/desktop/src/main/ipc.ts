@@ -1,4 +1,4 @@
-import { app, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CACHE_DIR } from './paths'
@@ -12,6 +12,7 @@ import { destroyTray, hasTray, showMainWindow } from './tray'
 import { setQuitting } from './appState'
 import { uninstallSelf } from './uninstall'
 import { getAutostart, setAutostart } from './autostart'
+import { windowStateOf } from './windowState'
 import { reflowNoticePopup, registerNoticePopupIpc, setNoticePosition } from './noticePopup'
 import { registerSystemVolumeIpc } from './systemVolume'
 import { hideUpdatePopup, reflowUpdatePopup, registerUpdatePopupIpc, setUpdatePopupActions } from './updatePopup'
@@ -37,6 +38,13 @@ function canOpenExternal(url: string): boolean {
 function withWindow<T>(fn: (win: NonNullable<ReturnType<typeof getMainWindow>>) => T): T | null {
   const win = getMainWindow()
   if (!win) return null
+  return fn(win)
+}
+
+/** 窗口操作（最小化 / 最大化 / 关闭 / 状态）作用于发起调用的那个窗口，兼容主窗口与工具窗 */
+function withSenderWindow<T>(event: IpcMainInvokeEvent, fn: (win: BrowserWindow) => T): T | null {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed()) return null
   return fn(win)
 }
 
@@ -122,34 +130,41 @@ export function registerIpcHandlers(): void {
     return true
   })
 
-  ipcMain.handle('sf:window:state', () =>
-    withWindow((win) => ({ fullscreen: win.isFullScreen(), maximized: win.isMaximized() })),
+  ipcMain.handle('sf:window:state', (event) =>
+    withSenderWindow(event, windowStateOf),
   )
 
-  ipcMain.handle('sf:window:toggleFullscreen', () =>
-    withWindow((win) => {
+  ipcMain.handle('sf:window:toggleFullscreen', (event) =>
+    withSenderWindow(event, (win) => {
       win.setFullScreen(!win.isFullScreen())
       return win.isFullScreen()
     }),
   )
 
-  ipcMain.handle('sf:window:setFullscreen', (_e, value: unknown) =>
-    withWindow((win) => {
+  ipcMain.handle('sf:window:setFullscreen', (event, value: unknown) =>
+    withSenderWindow(event, (win) => {
       win.setFullScreen(value === true)
       return win.isFullScreen()
     }),
   )
 
-  ipcMain.handle('sf:window:minimize', () => withWindow((win) => { win.minimize(); return true }))
-  ipcMain.handle('sf:window:maximize', () =>
-    withWindow((win) => {
+  ipcMain.handle('sf:window:minimize', (event) =>
+    withSenderWindow(event, (win) => { win.minimize(); return true }),
+  )
+  ipcMain.handle('sf:window:maximize', (event) =>
+    withSenderWindow(event, (win) => {
       if (win.isMaximized()) win.unmaximize()
       else win.maximize()
       return win.isMaximized()
     }),
   )
-  ipcMain.handle('sf:window:close', () =>
-    withWindow((win) => {
+  ipcMain.handle('sf:window:close', (event) =>
+    withSenderWindow(event, (win) => {
+      // 工具窗直接关；主窗口有托盘时关闭 = 收进托盘
+      if (win !== getMainWindow()) {
+        win.close()
+        return true
+      }
       // 有托盘时关闭 = 收进托盘；没有托盘（极端情况）才真正关闭
       if (hasTray()) {
         win.hide()

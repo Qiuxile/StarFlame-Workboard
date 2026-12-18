@@ -17,6 +17,7 @@ import UpdateNoticeDialog from '@/components/UpdateNoticeDialog.vue'
 import UpdateProgressDialog from '@/components/UpdateProgressDialog.vue'
 import ToolPopupPage from '@/pages/ToolPopupPage.vue'
 import ExamBoardHost from '@/components/ExamBoardHost.vue'
+import DesktopTitleBar from '@/components/DesktopTitleBar.vue'
 import { initDataSource } from '@/lib/dataSource'
 import { initDesktopFloating } from '@/lib/desktopFloating'
 import { initSilentUpdatePreference } from '@/lib/updatePreference'
@@ -140,15 +141,19 @@ function readFloatingTool(): { kind: FloatingToolKind; subjectId?: string } | nu
   return null
 }
 
-export function mountPage(PageComponent: Component, options?: { public?: boolean; versionBadge?: boolean }): void {
+export function mountPage(PageComponent: Component, options?: { public?: boolean; versionBadge?: boolean; ownTitleBar?: boolean }): void {
   // 桌面端悬浮球打开的独立工具窗：同一个 index.html，只挂一个对话框
   const floatingTool = readFloatingTool()
+  // 看板 / 设置页的原有顶栏本身充当桌面标题栏（内置窗口操作按钮），不再叠一条新标题栏
+  const ownTitleBar = !floatingTool && options?.ownTitleBar === true
   const app = createApp({
     // 版本号徽标只在首页显示（首页入口传 versionBadge: true），其他页面不再挂它
     // UpdateNoticeDialog 只在桌面端且刚被自动更新过时弹一次
     render: () =>
       h(VApp, null, {
         default: () => [
+          // 桌面端统一的自定义标题栏（网页端不渲染）
+          ...(!ownTitleBar ? [h(DesktopTitleBar)] : []),
           floatingTool
             ? h(ToolPopupPage as unknown as Component, {
                 kind: floatingTool.kind,

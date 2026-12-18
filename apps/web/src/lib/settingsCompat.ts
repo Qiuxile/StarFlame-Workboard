@@ -14,31 +14,38 @@ import { parseGalleryWallpaperConfig, type GalleryWallpaperConfig } from './wall
 
 export type SettingsMap = Record<string, unknown>
 
-/** 新键 -> 旧扁平键（仅在这些键需要兜底时使用） */
-const LEGACY_FALLBACK: Record<string, string> = {
-  'timeCard.enabled': 'showTime',
-  'hitokoto.enabled': 'showHitokoto',
-  'display.emptySubjectDisplay': 'emptySubjectDisplay',
-  'display.showRandomButton': 'showRandomPicker',
-  'display.showQuickTools': 'showQuickTools',
-  'edit.autoSave': 'autoSave',
-  'edit.autoSavePromptText': 'autoSavePromptText',
-  'edit.manualSavePromptText': 'manualSavePromptText',
-  'background.enabled': 'bgEnabled',
-  'background.url': 'bgUrl',
-  'background.blur': 'bgBlur',
-  'background.opacity': 'bgOpacity',
-  'randomPicker.enabled': 'showRandomPicker',
-  'randomPicker.excludeAbsent': 'randomExcludeAbsent',
+/**
+ * 新键 -> 旧键列表（按优先级排列）。
+ * 键名改过多次，修改 key 时必须在这里补上旧名，保证老设备的设置值不会丢失。
+ */
+const LEGACY_FALLBACK: Record<string, readonly string[]> = {
+  'timeCard.enabled': ['showTime'],
+  'hitokoto.enabled': ['showHitokoto'],
+  'display.emptySubjectDisplay': ['emptySubjectDisplay'],
+  'display.showRandomButton': ['showRandomPicker'],
+  'display.showQuickTools': ['showQuickTools'],
+  'display.showCPButtons': ['display.showPasteButtons', 'showPasteButtons'],
+  'edit.autoSave': ['autoSave'],
+  'edit.autoSavePromptText': ['autoSavePromptText'],
+  'edit.manualSavePromptText': ['manualSavePromptText'],
+  'background.enabled': ['bgEnabled'],
+  'background.url': ['bgUrl'],
+  'background.blur': ['bgBlur'],
+  'background.opacity': ['bgOpacity'],
+  'randomPicker.enabled': ['showRandomPicker'],
+  'randomPicker.excludeAbsent': ['randomExcludeAbsent'],
+}
+
+function isMeaningful(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== ''
 }
 
 function rawValue(settings: SettingsMap, key: string): unknown {
   const direct = settings[key]
-  if (direct !== undefined && direct !== null && direct !== '') return direct
-  const legacy = LEGACY_FALLBACK[key]
-  if (legacy) {
+  if (isMeaningful(direct)) return direct
+  for (const legacy of LEGACY_FALLBACK[key] ?? []) {
     const value = settings[legacy]
-    if (value !== undefined && value !== null && value !== '') return value
+    if (isMeaningful(value)) return value
   }
   return undefined
 }
@@ -124,6 +131,39 @@ export function randomExcludeAbsentSetting(settings: SettingsMap): boolean {
   if (direct !== undefined) return direct
   const legacy = toBoolean(settings.randomExcludeAbsent)
   return legacy === undefined ? true : legacy
+}
+
+/**
+ * 把旧键上的值迁移到新键（不覆盖已经存在的新键）。
+ *
+ * 设置页回填和合并本机设置时要先做这一步：否则旧键的值会被新键的默认值盖住，
+ * 或者本机旧键被云端新键覆盖。迁移后写回时自然落到新键上。
+ */
+export function migrateLegacySettings(settings: SettingsMap): boolean {
+  let changed = false
+  const assign = (key: string, value: unknown): void => {
+    if (isMeaningful(settings[key]) || !isMeaningful(value)) return
+    settings[key] = value
+    changed = true
+  }
+  for (const [key, legacyKeys] of Object.entries(LEGACY_FALLBACK)) {
+    for (const legacy of legacyKeys) {
+      assign(key, settings[legacy])
+      if (isMeaningful(settings[key])) break
+    }
+  }
+  // 不能直接搬值的旧键：按新键的单位/类型换算
+  // 字号：旧 fontScale 是相对 28px 的倍数
+  const fontScale = toNumber(settings.fontScale)
+  if (fontScale !== undefined && fontScale > 0) {
+    assign('font.size', Math.round(fontScale * 28))
+  }
+  // 随机点名模式：旧 randomNameMode 是布尔值（true=姓名，false=学号）
+  const randomNameMode = toBoolean(settings.randomNameMode)
+  if (randomNameMode !== undefined) {
+    assign('randomPicker.mode', randomNameMode ? 'name' : 'number')
+  }
+  return changed
 }
 
 export interface BackgroundView {
