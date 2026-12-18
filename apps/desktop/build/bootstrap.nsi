@@ -155,7 +155,7 @@ Function .onInit
     StrCpy $TargetChannel "win7-ia32"
     StrCpy $TargetLabel "Windows 7 / 8 / 8.1"
     StrCpy $TargetArch "32 位通用"
-    StrCpy $TargetFile "StarflameWorkboard-${PACKAGE_VERSION}-ia32.exe"
+    StrCpy $TargetFile "StarflameWorkboard-${PACKAGE_VERSION}-win7-ia32.exe"
   ${Else}
     MessageBox MB_ICONSTOP "${APP_NAME} 需要 Windows 7 SP1 或更高版本的系统。$\r$\n$\r$\n发布者：${APP_PUBLISHER}"
     Abort

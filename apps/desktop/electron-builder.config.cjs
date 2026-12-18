@@ -86,7 +86,7 @@ module.exports = {
       { target: 'zip', arch: [ch.arch] },
     ],
     // A rebuild must get a fresh URL; cached manifests still refer to the old bytes.
-    artifactName: 'StarflameWorkboard-${version}-' + versionCode + '-' + ch.arch + '.${ext}',
+    artifactName: 'StarflameWorkboard-${version}-' + versionCode + '-' + (ch.id === 'win7-ia32' ? 'win7-ia32' : ch.arch) + '.${ext}',
     requestedExecutionLevel: 'asInvoker',
     ...(signOptions ? { signtoolOptions: signOptions } : {}),
   },
@@ -119,7 +119,7 @@ module.exports = {
     // 可执行名与包名都走 ASCII 小写，避免 deb 包名/中文路径兼容问题
     executableName: 'starflame-workboard',
     category: 'Education',
-    artifactName: 'StarflameWorkboard-${version}-' + versionCode + '-' + ch.arch + '.${ext}',
+    artifactName: 'StarflameWorkboard-${version}-' + versionCode + '-' + (ch.id === 'win7-ia32' ? 'win7-ia32' : ch.arch) + '.${ext}',
     desktop: {
       // electron-builder 26 的 desktop 结构是 { entry: { ... } }
       entry: {
