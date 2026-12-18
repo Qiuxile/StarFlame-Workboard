@@ -16,7 +16,7 @@ import { localSettings, writeLocalSetting } from './localSettings'
 
 export const BOARD_LAYOUT_KEY = 'board.layout'
 
-export type ExtraKind = 'timer' | 'stopwatch' | 'countdown' | 'weather-daily' | 'weather-realtime'
+export type ExtraKind = 'timer' | 'stopwatch' | 'countdown' | 'weather-daily' | 'weather-realtime' | 'whiteboard'
 
 export const EXTRA_KEYS: Record<ExtraKind, string> = {
   timer: 'extra-timer',
@@ -24,6 +24,7 @@ export const EXTRA_KEYS: Record<ExtraKind, string> = {
   countdown: 'extra-countdown',
   'weather-daily': 'extra-weather-daily',
   'weather-realtime': 'extra-weather-realtime',
+  whiteboard: 'extra-whiteboard',
 }
 
 export const EXTRA_KEY_LIST = Object.values(EXTRA_KEYS)

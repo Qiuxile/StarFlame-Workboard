@@ -11,14 +11,17 @@
 -->
 <template>
   <span class="lg-pill">
-    <!-- 登记到共享画布：逐卡 SVG 滤镜一屏十几个会腰斩帧率，着色器按 SDF 裁圆角 -->
-    <LiquidGlass :radius="999" />
+    <!-- 默认登记到共享画布：逐卡 SVG 滤镜一屏十几个会腰斩帧率。
+         个别固定层里的胶囊（编辑布局按钮）共享画布覆盖不到，用 force-fallback 单独走 SVG。 -->
+    <LiquidGlass :force-fallback="forceFallback" :radius="999" />
     <slot />
   </span>
 </template>
 
 <script setup lang="ts">
 import LiquidGlass from './LiquidGlass.vue'
+
+withDefaults(defineProps<{ forceFallback?: boolean }>(), { forceFallback: false })
 </script>
 
 <style>

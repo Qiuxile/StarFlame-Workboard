@@ -74,6 +74,11 @@
           <realtime-weather-card />
         </div>
 
+        <v-card v-else-if="item.type === 'whiteboard'" border class="grid-item-inner" rounded="xl">
+          <LiquidGlass />
+          <whiteboard-card :card-key="item.key" :disabled="editMode || isReadOnly" :read-only="isReadOnly" />
+        </v-card>
+
         <div v-else-if="item.type === 'exam' && examOf(item)" class="grid-item-inner">
           <concise-exam-card :content-style="scaledContentStyle(item.key)" :exam="examOf(item)!" :subjects="subjects" @open="$emit('open-exam', $event)" />
         </div>
@@ -241,6 +246,7 @@ import StopwatchCard from '@/components/home/StopwatchCard.vue'
 import CountdownCard from '@/components/home/CountdownCard.vue'
 import MultiDayWeatherCard from '@/components/home/MultiDayWeatherCard.vue'
 import RealtimeWeatherCard from '@/components/home/RealtimeWeatherCard.vue'
+import WhiteboardCard from '@/components/home/WhiteboardCard.vue'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
 import LiquidGlassPill from '@/components/ui/LiquidGlassPill.vue'
 

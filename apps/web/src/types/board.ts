@@ -12,6 +12,7 @@ export interface GridItem {
     | 'countdown'
     | 'weather-daily'
     | 'weather-realtime'
+    | 'whiteboard'
   content?: string
   order: number
   rowSpan?: number

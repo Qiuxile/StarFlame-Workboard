@@ -482,7 +482,7 @@
     </v-expand-transition>
 
     <div class="board-action-row">
-      <LiquidGlassPill>
+      <LiquidGlassPill force-fallback>
         <v-btn
           class="act act-layout"
           :prepend-icon="layoutEditing ? 'mdi-check' : 'mdi-view-dashboard-edit-outline'"
@@ -1913,6 +1913,9 @@ const sortedItems = computed<GridItem[]>(() => {
   if (hasExtra('weather-realtime')) {
     items.push({ key: EXTRA_KEYS['weather-realtime'], name: '实时天气', type: 'weather-realtime', order: 9994 })
   }
+  if (hasExtra('whiteboard')) {
+    items.push({ key: EXTRA_KEYS.whiteboard, name: '手写板', type: 'whiteboard', order: 9995, rowSpan: 260 })
+  }
 
   // 本机布局优先：用户拖过的顺序按 layout.order 排，没拖过的保持上面的自然顺序
   return sortByLayout(items.sort((a, b) => a.order - b.order))
@@ -2098,6 +2101,7 @@ const EXTRA_LIBRARY: Array<{ kind: ExtraKind; label: string; icon: string }> = [
   { kind: 'countdown', label: '放学倒计时', icon: 'mdi-school' },
   { kind: 'weather-daily', label: '多日天气', icon: 'mdi-weather-partly-cloudy' },
   { kind: 'weather-realtime', label: '实时天气', icon: 'mdi-weather-sunny' },
+  { kind: 'whiteboard', label: '手写板', icon: 'mdi-pencil-outline' },
 ]
 
 const libraryEntries = computed<LibraryEntry[]>(() => {

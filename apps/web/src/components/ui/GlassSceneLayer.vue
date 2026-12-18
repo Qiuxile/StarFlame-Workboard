@@ -7,6 +7,7 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { debugFlag } from '@/lib/nav'
 import { drawStats, mapStats, mountScene, sceneActive, sceneFailReason, sceneFailed, sceneStatus } from '@/lib/glassScene'
 import { liquidGlassRenderer } from '@/lib/liquidGlassSettings'
 
@@ -15,6 +16,8 @@ let dispose: (() => void) | null = null
 /** 换 canvas 用：上下文丢失后原 canvas 无法复用，必须换一个新的元素 */
 const gen = ref(0)
 let retried = false
+/** 偶发拿不到 WebGL2 时的重试次数（Firefox 会在 GPU 进程切换后短暂失败） */
+let noWebglRetries = 0
 
 function mount(): void {
   dispose?.()
@@ -37,6 +40,9 @@ function mount(): void {
 // 上下文丢了先自动重建一次（例如切后台、GPU 重置），还不行就保持回退
 watch(liquidGlassRenderer, async (mode) => {
   if (mode === 'svg') {
+    // 切到 SVG 前必须先销毁旧的 WebGL 场景，否则滚动/尺寸/可见性监听和上下文会残留
+    dispose?.()
+    dispose = null
     sceneStatus.value = 'forced-svg'
     sceneFailed.value = true
     return
@@ -44,6 +50,7 @@ watch(liquidGlassRenderer, async (mode) => {
   dispose?.()
   dispose = null
   retried = false
+  noWebglRetries = 0
   sceneFailed.value = false
   sceneStatus.value = 'init'
   gen.value += 1
@@ -52,19 +59,36 @@ watch(liquidGlassRenderer, async (mode) => {
 })
 
 watch(sceneFailed, async (bad) => {
-  // 只有上下文丢失可恢复；壁纸 CORS / 纹理上传 / 着色器失败都是永久性的，
-  // 盲目清状态重建会出现「画布空着、卡片也没折射」的死状态
-  if (!bad || retried || liquidGlassRenderer.value === 'svg') return
-  if (sceneFailReason.value !== 'context-lost') return
-  retried = true
-  sceneStatus.value = 'retry'
-  sceneFailed.value = false
-  gen.value += 1
-  await nextTick()
-  mount()
+  // 壁纸 CORS / 纹理上传 / 着色器失败都是永久性的，盲目清状态重建会出现
+  // 「画布空着、卡片也没折射」的死状态
+  if (!bad || liquidGlassRenderer.value === 'svg') return
+  const reason = sceneFailReason.value
+  if (reason === 'context-lost' && !retried) {
+    retried = true
+    sceneStatus.value = 'retry'
+    sceneFailed.value = false
+    gen.value += 1
+    await nextTick()
+    mount()
+    return
+  }
+  // 偶发拿不到上下文 / 着色器编译失败（Firefox 切 GPU 进程后会短暂失败）：换一个新 canvas
+  // 再试几次，一直失败才真正回退到 SVG
+  if ((reason === 'no-webgl' || reason === 'shader') && noWebglRetries < 3) {
+    noWebglRetries += 1
+    sceneStatus.value = 'no-webgl-retry'
+    window.setTimeout(async () => {
+      if (liquidGlassRenderer.value === 'svg') return
+      sceneFailed.value = false
+      sceneStatus.value = 'retry'
+      gen.value += 1
+      await nextTick()
+      mount()
+    }, 700)
+  }
 })
 
-const debug = typeof window !== 'undefined' && window.location.search.includes('debug')
+const debug = debugFlag()
 // 初始就填上主题类，白卡片那一秒也能看到状态（不然要等第一个 500ms 才更新）
 const initialClass = () => {
   const cls = document.documentElement.classList
@@ -79,6 +103,7 @@ const REASON: Record<string, string> = {
   init: '未挂载',
   ok: '共享 GPU',
   'no-webgl': '设备无 WebGL2',
+  'no-webgl-retry': '重试创建上下文',
   shader: '着色器失败',
   program: '程序链接失败',
   lost: '上下文丢失',
